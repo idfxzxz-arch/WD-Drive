@@ -38,7 +38,7 @@ func (s *Server) handle2FASetup(w http.ResponseWriter, r *http.Request, sess *au
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
-		"otpauth_url": auth.OTPAuthURL("WD Drive", sess.User.Username, secret),
+		"otpauth_url": auth.OTPAuthURL("WD Cloud", sess.User.Username, secret),
 	})
 }
 

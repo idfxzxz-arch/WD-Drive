@@ -1,4 +1,4 @@
-# WD Drive
+# WD Cloud
 
 Aplikasi web penyimpanan file internal kantor (mirip Google Drive versi sederhana) yang ringan, dirancang khusus untuk **STB B860H (Armbian, RAM terbatas, HDD USB 500GB, LAN 100 Mbps)** dan diakses dari dalam maupun luar kantor melalui **Cloudflare Tunnel**.
 
