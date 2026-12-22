@@ -130,6 +130,7 @@ func (s *Server) routes() {
 				body := string(indexBytes)
 				body = strings.ReplaceAll(body, `href="/style.css"`, `href="/style.css?v=`+s.Version+`"`)
 				body = strings.ReplaceAll(body, `src="/app.js"`, `src="/app.js?v=`+s.Version+`"`)
+				body = strings.ReplaceAll(body, `/wd-logo.png`, `/wd-logo.png?v=`+s.Version)
 				_, _ = io.WriteString(w, body)
 				return
 			}
