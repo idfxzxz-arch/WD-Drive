@@ -90,6 +90,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/files", s.requireAuth(false, s.handleListFiles))
 	s.mux.HandleFunc("GET /api/files/search", s.requireAuth(false, s.handleSearchFiles))
+	s.mux.HandleFunc("GET /api/folders/all", s.requireAuth(false, s.handleListAllFolders))
 	s.mux.HandleFunc("GET /api/shared", s.requireAuth(false, s.handleListShared))
 	s.mux.HandleFunc("POST /api/folders", s.requireAuth(true, s.handleCreateFolder))
 	s.mux.HandleFunc("GET /api/folders/{id}/shares", s.requireAuth(false, s.handleListNodeShares))
@@ -444,6 +445,79 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request, sess 
 		nodes = append(nodes, n)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": nodes})
+}
+
+func (s *Server) handleListAllFolders(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	type folderOption struct {
+		ID       int64  `json:"id"`
+		ParentID *int64 `json:"parent_id,omitempty"`
+		Name     string `json:"name"`
+		Path     string `json:"path"`
+	}
+	var rows *sql.Rows
+	var err error
+	if s.Cfg.SharedWorkspace {
+		rows, err = s.DB.Query(
+			`SELECT id, parent_id, name FROM nodes
+			 WHERE is_dir = 1 AND trashed_at IS NULL
+			 ORDER BY name COLLATE NOCASE ASC`,
+		)
+	} else {
+		rows, err = s.DB.Query(
+			`SELECT id, parent_id, name FROM nodes
+			 WHERE owner_id = ? AND is_dir = 1 AND trashed_at IS NULL
+			 ORDER BY name COLLATE NOCASE ASC`,
+			sess.User.ID,
+		)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Gagal memuat daftar folder."})
+		return
+	}
+	defer rows.Close()
+
+	byID := make(map[int64]folderOption)
+	order := make([]int64, 0)
+	for rows.Next() {
+		var f folderOption
+		var pid sql.NullInt64
+		if err := rows.Scan(&f.ID, &pid, &f.Name); err != nil {
+			continue
+		}
+		if pid.Valid {
+			v := pid.Int64
+			f.ParentID = &v
+		}
+		byID[f.ID] = f
+		order = append(order, f.ID)
+	}
+
+	buildPath := func(id int64) string {
+		parts := []string{}
+		cur := id
+		seen := make(map[int64]bool)
+		for !seen[cur] {
+			seen[cur] = true
+			f, ok := byID[cur]
+			if !ok {
+				break
+			}
+			parts = append([]string{f.Name}, parts...)
+			if f.ParentID == nil {
+				break
+			}
+			cur = *f.ParentID
+		}
+		return strings.Join(parts, " / ")
+	}
+
+	out := make([]folderOption, 0, len(order))
+	for _, id := range order {
+		f := byID[id]
+		f.Path = buildPath(id)
+		out = append(out, f)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request, sess *auth.Session) {

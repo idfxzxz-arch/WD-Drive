@@ -99,7 +99,12 @@
               <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zM8 15.01l1.41 1.41L11 14.84V19h2v-4.16l1.59 1.59L16 15.01 12.01 11 8 15.01z"/></svg>
               <span>Upload file</span>
             </label>
+            <label class="menu-item" for="folder-input">
+              <svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10zM8 13.01l1.41 1.41L11 12.84V17h2v-4.16l1.59 1.59L16 13.01 12.01 9 8 13.01z"/></svg>
+              <span>Upload folder</span>
+            </label>
             <input id="file-input" type="file" multiple hidden>
+            <input id="folder-input" type="file" webkitdirectory multiple hidden>
           </div>
         </div>
 
@@ -335,8 +340,10 @@
       <h3>Pindahkan Item</h3>
       <p id="move-item-name" class="muted"></p>
       <div class="field">
-        <label for="move-target">ID Folder Tujuan (kosongkan untuk Drive Saya)</label>
-        <input id="move-target" type="number" min="1" placeholder="Misal: 5">
+        <label for="move-target">Folder Tujuan</label>
+        <select id="move-target">
+          <option value="">Drive Saya (Folder Utama)</option>
+        </select>
       </div>
       <div class="modal-actions">
         <button id="move-cancel" class="btn-outline" type="button">Batal</button>

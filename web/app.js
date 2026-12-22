@@ -477,12 +477,7 @@
         addAction('Bagikan', () => openShareModal(item));
       }
       addAction('Ubah nama', () => renameNode(item));
-      addAction('Pindahkan', () => {
-        state.movingNode = item;
-        $('move-item-name').textContent = `Memindahkan: ${item.name} (ID ${item.id})`;
-        $('move-target').value = item.parent_id || '';
-        $('move-modal').classList.remove('hidden');
-      });
+      addAction('Pindahkan', () => openMoveModal(item));
       const sep = document.createElement('div');
       sep.className = 'popover-sep';
       menu.appendChild(sep);
@@ -752,7 +747,42 @@
     return `kd_upload:${parentId || 'root'}:${file.name}:${file.size}:${file.lastModified}`;
   }
 
-  async function uploadFile(file) {
+  async function openMoveModal(item) {
+    state.movingNode = item;
+    $('move-item-name').textContent = `Memindahkan: ${item.name}`;
+    const sel = $('move-target');
+    sel.innerHTML = `<option value="">Drive Saya (Folder Utama)</option>`;
+    try {
+      const data = await api('/api/folders/all');
+      const folders = data.items || [];
+      folders.sort((a, b) => a.path.localeCompare(b.path, 'id'));
+      const excluded = new Set();
+      if (item.is_dir) {
+        excluded.add(item.id);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          folders.forEach((f) => {
+            if (f.parent_id && excluded.has(f.parent_id) && !excluded.has(f.id)) {
+              excluded.add(f.id);
+              changed = true;
+            }
+          });
+        }
+      }
+      folders.forEach((f) => {
+        if (excluded.has(f.id)) return;
+        const opt = document.createElement('option');
+        opt.value = String(f.id);
+        opt.textContent = `📁 ${f.path}`;
+        sel.appendChild(opt);
+      });
+    } catch {}
+    sel.value = item.parent_id ? String(item.parent_id) : '';
+    $('move-modal').classList.remove('hidden');
+  }
+
+  async function uploadFile(file, targetParentId = state.parentId) {
     $('upload-panel').classList.remove('hidden');
     const row = document.createElement('div'); row.className = 'upload-item';
     const head = document.createElement('div'); head.className = 'upload-item-head';
@@ -764,7 +794,7 @@
     bar.appendChild(fill); row.appendChild(head); row.appendChild(bar);
     $('upload-list').prepend(row);
 
-    const lsKey = uploadStorageKey(file, state.parentId);
+    const lsKey = uploadStorageKey(file, targetParentId);
     let session = null;
     try {
       const existingId = localStorage.getItem(lsKey);
@@ -775,7 +805,7 @@
       if (!session) {
         session = await api('/api/uploads/init', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parent_id: state.parentId, filename: file.name, total_size: file.size }),
+          body: JSON.stringify({ parent_id: targetParentId, filename: file.name, total_size: file.size }),
         });
         localStorage.setItem(lsKey, session.id);
       }
@@ -854,8 +884,51 @@
   $('file-input').addEventListener('change', (ev) => {
     closePopovers();
     setSidebarOpen(false);
-    Array.from(ev.target.files || []).forEach(uploadFile);
+    Array.from(ev.target.files || []).forEach((f) => uploadFile(f, state.activeTab === 'files' ? state.parentId : null));
     ev.target.value = '';
+  });
+
+  $('folder-input').addEventListener('change', async (ev) => {
+    closePopovers();
+    setSidebarOpen(false);
+    const files = Array.from(ev.target.files || []);
+    ev.target.value = '';
+    if (files.length === 0) return;
+
+    const baseParentId = state.activeTab === 'files' ? state.parentId : null;
+    const folderCache = new Map();
+    const ensureFolderPath = async (segments) => {
+      let curParent = baseParentId;
+      let pathKey = '';
+      for (const seg of segments) {
+        pathKey = pathKey ? `${pathKey}/${seg}` : seg;
+        if (folderCache.has(pathKey)) {
+          curParent = folderCache.get(pathKey);
+          continue;
+        }
+        const created = await api('/api/folders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: seg, parent_id: curParent }),
+        });
+        folderCache.set(pathKey, created.id);
+        curParent = created.id;
+      }
+      return curParent;
+    };
+
+    try {
+      for (const f of files) {
+        const rel = f.webkitRelativePath || f.name;
+        const parts = rel.split('/').filter(Boolean);
+        parts.pop(); // remove filename
+        const destParentId = parts.length > 0 ? await ensureFolderPath(parts) : baseParentId;
+        await uploadFile(f, destParentId);
+      }
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
+    } catch (e) {
+      showAlert(`Gagal mengunggah folder: ${e.message}`);
+    }
   });
   $('upload-close-btn').addEventListener('click', () => $('upload-panel').classList.add('hidden'));
 
