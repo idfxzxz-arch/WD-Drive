@@ -265,6 +265,25 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, s
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	targetID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || targetID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
+		return
+	}
+	if targetID == sess.User.ID {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Tidak bisa menghapus akun sendiri."})
+		return
+	}
+	username, err := auth.DeleteUser(s.DB, targetID, sess.User.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": capitalize(err.Error())})
+		return
+	}
+	_ = audit.Log(s.DB, &sess.User.ID, "admin_user_delete", &targetID, username, auth.ClientIP(r), "file dipindahkan ke "+sess.User.Username)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (s *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	limit := 100
 	if raw := r.URL.Query().Get("limit"); raw != "" {

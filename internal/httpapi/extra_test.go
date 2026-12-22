@@ -280,3 +280,52 @@ func TestSharedWorkspaceMode(t *testing.T) {
 		t.Fatalf("expected nayla rename to succeed, got %d", r.StatusCode)
 	}
 }
+
+func TestAdminDeleteUserTransfersFiles(t *testing.T) {
+	srv, ts := setupTestServer(t, false)
+	adminCookie, adminCSRF := loginTest(t, ts, "admin", "rahasia123", "198.51.100.30")
+
+	u, err := auth.CreateUser(srv.DB, "bian", "Bian Staf", "passwordbian", "staff", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bianCookie, bianCSRF := loginTest(t, ts, "bian", "passwordbian", "198.51.100.31")
+
+	// Bian creates a folder before deletion.
+	req, _ := http.NewRequest("POST", ts.URL+"/api/folders", bytes.NewBufferString(`{"name":"Arsip-Bian"}`))
+	req.AddCookie(bianCookie)
+	req.Header.Set("X-CSRF-Token", bianCSRF)
+	r, _ := http.DefaultClient.Do(req)
+	var folder Node
+	_ = json.NewDecoder(r.Body).Decode(&folder)
+	_ = r.Body.Close()
+
+	// Admin cannot delete self.
+	req, _ = http.NewRequest("DELETE", ts.URL+"/api/admin/users/1", nil)
+	req.AddCookie(adminCookie)
+	req.Header.Set("X-CSRF-Token", adminCSRF)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 deleting self, got %d", r.StatusCode)
+	}
+
+	// Admin deletes bian.
+	req, _ = http.NewRequest("DELETE", fmt.Sprintf("%s/api/admin/users/%d", ts.URL, u.ID), nil)
+	req.AddCookie(adminCookie)
+	req.Header.Set("X-CSRF-Token", adminCSRF)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 deleting staff user, got %d", r.StatusCode)
+	}
+
+	// Folder owned by bian must still exist and now belong to admin (id=1).
+	var newOwner int64
+	if err := srv.DB.QueryRow(`SELECT owner_id FROM nodes WHERE id = ?`, folder.ID).Scan(&newOwner); err != nil {
+		t.Fatalf("expected transferred folder to remain, got err=%v", err)
+	}
+	if newOwner != 1 {
+		t.Fatalf("expected owner_id=1 after transfer, got %d", newOwner)
+	}
+}

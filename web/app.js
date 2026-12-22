@@ -650,6 +650,18 @@
           loadAdmin();
         });
         wrap.appendChild(toggle); wrap.appendChild(rst); wrap.appendChild(qt);
+        if (u.id !== state.user.id) {
+          const del = document.createElement('button');
+          del.type = 'button'; del.className = 'btn-outline small danger-text'; del.textContent = 'Hapus';
+          del.addEventListener('click', async () => {
+            if (!confirm(`Hapus akun "${u.username}" secara permanen?\n\nFile milik akun ini tidak akan dihapus dan akan dipindahkan ke akun Anda.`)) return;
+            try {
+              await api(`/api/admin/users/${u.id}`, { method: 'DELETE' });
+              loadAdmin();
+            } catch (e) { showAlert(e.message); }
+          });
+          wrap.appendChild(del);
+        }
         tr.children[5].appendChild(wrap);
         utbody.appendChild(tr);
       });

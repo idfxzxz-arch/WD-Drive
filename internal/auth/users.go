@@ -84,3 +84,34 @@ func SetUserQuota(db *sql.DB, userID int64, quotaBytes int64) error {
 	}
 	return nil
 }
+
+// DeleteUser removes a user account and transfers any owned files/folders to reassignToID so company data is preserved.
+func DeleteUser(db *sql.DB, userID, reassignToID int64) (string, error) {
+	if userID == reassignToID {
+		return "", errors.New("tidak bisa menghapus akun sendiri")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return "", err
+	}
+	var username string
+	if err := tx.QueryRow(`SELECT username FROM users WHERE id = ?`, userID).Scan(&username); err != nil {
+		_ = tx.Rollback()
+		return "", errors.New("pengguna tidak ditemukan")
+	}
+	if _, err := tx.Exec(`UPDATE nodes SET owner_id = ? WHERE owner_id = ?`, reassignToID, userID); err != nil {
+		_ = tx.Rollback()
+		return "", err
+	}
+	_, _ = tx.Exec(`DELETE FROM shares WHERE user_id = ?`, userID)
+	_, _ = tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, userID)
+	_, _ = tx.Exec(`DELETE FROM upload_sessions WHERE user_id = ?`, userID)
+	if _, err := tx.Exec(`DELETE FROM users WHERE id = ?`, userID); err != nil {
+		_ = tx.Rollback()
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return username, nil
+}

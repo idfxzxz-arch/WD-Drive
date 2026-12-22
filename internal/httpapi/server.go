@@ -110,6 +110,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/admin/users", s.requireAdmin(false, s.handleAdminListUsers))
 	s.mux.HandleFunc("POST /api/admin/users", s.requireAdmin(true, s.handleAdminCreateUser))
 	s.mux.HandleFunc("PATCH /api/admin/users/{id}", s.requireAdmin(true, s.handleAdminUpdateUser))
+	s.mux.HandleFunc("DELETE /api/admin/users/{id}", s.requireAdmin(true, s.handleAdminDeleteUser))
 	s.mux.HandleFunc("GET /api/admin/logs", s.requireAdmin(false, s.handleAdminLogs))
 
 	s.mux.HandleFunc("POST /api/uploads/init", s.requireAuth(true, s.handleUploadInit))
