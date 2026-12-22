@@ -7,242 +7,385 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div id="login-view" class="centered hidden">
-    <form id="login-form" class="card login-card">
-      <div class="brand-lg">WD Cloud</div>
-      <p class="muted">Penyimpanan file internal kantor. Hubungi admin jika belum punya akun.</p>
+  <!-- LOGIN VIEW -->
+  <div id="login-view" class="login-shell hidden">
+    <form id="login-form" class="login-card">
+      <div class="login-brand">
+        <svg class="logo-svg-lg" viewBox="0 0 48 44" aria-hidden="true">
+          <path fill="#1A73E8" d="M16 2h16l15 26-8 14H9L1 28z" opacity="0.1"/>
+          <path fill="#34A853" d="M16.5 2L2 27l7.5 13L24 15z"/>
+          <path fill="#FBBC04" d="M31.5 2h-15L31 27h15z"/>
+          <path fill="#1A73E8" d="M17.5 27L10 40h29l7-13z"/>
+        </svg>
+        <span>WD Cloud</span>
+      </div>
+      <h1 class="login-title">Masuk</h1>
+      <p class="muted">Lanjutkan ke penyimpanan file internal kantor</p>
       <div id="login-error" class="alert hidden"></div>
-      <label for="username">Username</label>
-      <input id="username" name="username" type="text" autocomplete="username" required>
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <div id="totp-field" class="hidden">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" placeholder="Masukkan username" required>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
+      </div>
+      <div id="totp-field" class="field hidden">
         <label for="totp-code">Kode 2FA (6 digit)</label>
         <input id="totp-code" name="totp_code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code">
       </div>
-      <button type="submit" class="btn primary full">Masuk</button>
+      <button type="submit" class="btn-primary full">Masuk</button>
     </form>
   </div>
 
-  <div id="app-view" class="hidden">
+  <!-- MAIN DRIVE SHELL -->
+  <div id="app-view" class="drive-shell hidden">
+    <!-- TOP BAR -->
     <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand">WD Cloud</span>
+      <div class="topbar-brand">
+        <button id="menu-toggle" class="icon-btn mobile-only" type="button" aria-label="Buka menu">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+        </button>
+        <a href="#home" class="brand-link" id="brand-home-link">
+          <svg class="logo-svg" viewBox="0 0 48 44" aria-hidden="true">
+            <path fill="#34A853" d="M16.5 2L2 27l7.5 13L24 15z"/>
+            <path fill="#FBBC04" d="M31.5 2h-15L31 27h15z"/>
+            <path fill="#1A73E8" d="M17.5 27L10 40h29l7-13z"/>
+          </svg>
+          <span class="brand-text">WD Cloud</span>
+        </a>
       </div>
-      <form id="search-form" class="search-wrap">
-        <input id="search-input" type="search" placeholder="Cari nama file atau folder..." aria-label="Cari">
+
+      <form id="search-form" class="search-pill">
+        <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="search-input" type="search" placeholder="Telusuri di WD Cloud" aria-label="Telusuri di WD Cloud">
+        <button id="search-clear" class="icon-btn-sm hidden" type="button" title="Hapus pencarian">✕</button>
       </form>
-      <div class="topbar-right">
-        <span id="user-label" class="user-label"></span>
-        <button id="logout-btn" class="btn small">Keluar</button>
+
+      <div class="topbar-actions">
+        <button id="refresh-top-btn" class="icon-btn" type="button" title="Muat ulang">
+          <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.95 7.95 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <button id="security-top-btn" class="icon-btn" type="button" title="Keamanan 2FA">
+          <svg viewBox="0 0 24 24"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v9.8z"/></svg>
+        </button>
+        <div class="avatar-wrap">
+          <button id="avatar-btn" class="avatar-btn" type="button" aria-label="Menu akun">A</button>
+          <div id="account-popover" class="popover hidden">
+            <div class="popover-head">
+              <div id="popover-avatar" class="avatar-lg">A</div>
+              <div>
+                <div id="popover-name" class="popover-name"></div>
+                <div id="popover-role" class="muted-sm"></div>
+              </div>
+            </div>
+            <div class="popover-sep"></div>
+            <button id="popover-2fa" class="menu-item" type="button">Keamanan 2FA</button>
+            <button id="logout-btn" class="menu-item danger-text" type="button">Keluar</button>
+          </div>
+        </div>
       </div>
     </header>
 
-    <div id="mount-warning" class="banner-warn hidden">
-      HDD penyimpanan tidak ter-mount. Operasi tulis sementara ditolak.
-    </div>
-    <div id="totp-admin-warning" class="banner-warn hidden">
-      Akun admin wajib mengaktifkan 2FA (TOTP). Buka tab <strong>2FA</strong> untuk mengaktifkan sekarang.
-    </div>
+    <!-- SIDEBAR + MAIN -->
+    <div class="body-grid">
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
 
-    <nav class="tabs container-nav">
-      <button class="tab active" data-tab="files">File Saya</button>
-      <button class="tab" data-tab="shared">Folder Bersama</button>
-      <button class="tab" data-tab="trash">Tempat Sampah</button>
-      <button class="tab" data-tab="security">2FA</button>
-      <button id="admin-tab-btn" class="tab hidden" data-tab="admin">Admin</button>
-    </nav>
+      <aside id="sidebar" class="sidebar">
+        <div class="new-btn-wrap">
+          <button id="new-btn" class="new-btn" type="button">
+            <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            <span>Baru</span>
+          </button>
+          <div id="new-menu" class="dropdown hidden">
+            <button id="menu-new-folder" class="menu-item" type="button">
+              <svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z"/></svg>
+              <span>Folder baru</span>
+            </button>
+            <div class="popover-sep"></div>
+            <label class="menu-item" for="file-input">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zM8 15.01l1.41 1.41L11 14.84V19h2v-4.16l1.59 1.59L16 15.01 12.01 11 8 15.01z"/></svg>
+              <span>Upload file</span>
+            </label>
+            <input id="file-input" type="file" multiple hidden>
+          </div>
+        </div>
 
-    <main class="container">
-      <div id="app-alert" class="alert hidden"></div>
+        <nav class="side-nav">
+          <button class="nav-pill active" data-tab="home" type="button">
+            <svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+            <span>Beranda</span>
+          </button>
+          <button class="nav-pill" data-tab="files" type="button">
+            <svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+            <span>Drive Saya</span>
+          </button>
+          <button class="nav-pill" data-tab="shared" type="button">
+            <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+            <span>Dibagikan kepada saya</span>
+          </button>
+          <div class="nav-gap"></div>
+          <button class="nav-pill" data-tab="trash" type="button">
+            <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            <span>Sampah</span>
+          </button>
+          <button class="nav-pill" data-tab="security" type="button">
+            <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+            <span>Keamanan 2FA</span>
+          </button>
+          <button id="admin-tab-btn" class="nav-pill hidden" data-tab="admin" type="button">
+            <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 00.12-.61l-1.92-3.32a.5.5 0 00-.59-.22l-2.39.96a7.02 7.02 0 00-1.62-.94l-.36-2.54A.49.49 0 0014 2h-4a.49.49 0 00-.49.42l-.36 2.54a7.02 7.02 0 00-1.62.94l-2.39-.96a.5.5 0 00-.59.22L2.74 8.87a.5.5 0 00.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.24.42.49.42h4c.25 0 .44-.18.49-.42l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 00-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>
+            <span>Admin</span>
+          </button>
+        </nav>
 
-      <!-- TAB: FILE SAYA -->
-      <section id="tab-files">
-        <div class="status-row">
-          <div id="breadcrumbs" class="breadcrumbs"></div>
-          <div id="quota-info" class="quota-info"></div>
+        <div class="storage-box">
+          <div class="storage-title">
+            <svg viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4s1.79-4 4-4h.71C7.37 7.69 9.48 6 12 6c3.04 0 5.5 2.46 5.5 5.5v.5H19c1.66 0 3 1.34 3 3s-1.34 3-3 3z"/></svg>
+            <span>Penyimpanan</span>
+          </div>
+          <div class="storage-bar">
+            <div id="storage-fill" class="storage-fill" style="width:0%"></div>
+          </div>
+          <div id="quota-info" class="storage-text">0 B digunakan</div>
         </div>
-        <div class="toolbar">
-          <button id="new-folder-btn" class="btn primary">+ Folder Baru</button>
-          <label class="btn" for="file-input">Upload File</label>
-          <input id="file-input" type="file" multiple hidden>
-          <button id="refresh-btn" class="btn">Muat Ulang</button>
+      </aside>
+
+      <!-- WHITE ROUNDED CONTENT PANEL -->
+      <main id="content-panel" class="content-panel">
+        <div id="drop-overlay" class="drop-overlay hidden">
+          <div class="drop-overlay-box">Lepas file untuk mengunggah ke WD Cloud (per 20 MB, bisa dilanjutkan)</div>
         </div>
-        <div id="dropzone" class="dropzone">
-          Seret &amp; lepas file di sini untuk mengunggah (dipecah otomatis per 20 MB, bisa dilanjutkan)
+
+        <div id="mount-warning" class="banner-warn hidden">
+          HDD penyimpanan tidak ter-mount. Operasi tulis sementara ditolak.
         </div>
-        <section id="upload-panel" class="upload-panel hidden">
-          <h3>Antrean Upload</h3>
-          <div id="upload-list"></div>
+        <div id="totp-admin-warning" class="banner-warn hidden">
+          Akun admin wajib mengaktifkan 2FA (TOTP). <button id="goto-2fa-btn" class="link-btn" type="button">Aktifkan sekarang</button>
+        </div>
+        <div id="app-alert" class="alert hidden"></div>
+
+        <!-- TAB: BERANDA -->
+        <section id="tab-home">
+          <div class="panel-head">
+            <h1 class="page-title">Selamat datang di WD Cloud</h1>
+            <div class="view-toggle" role="group" aria-label="Mode tampilan">
+              <button class="vt-btn active" data-view="list" type="button" title="Tampilan daftar">
+                <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+              </button>
+              <button class="vt-btn" data-view="grid" type="button" title="Tampilan kisi">
+                <svg viewBox="0 0 24 24"><path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="section-label">Folder disarankan</div>
+          <div id="home-folders" class="folder-chips"></div>
+
+          <div class="section-label" style="margin-top:22px">File &amp; folder</div>
+          <div id="home-items-wrap"></div>
+          <div id="home-empty" class="empty hidden">Belum ada file. Klik tombol <strong>+ Baru</strong> untuk mulai mengunggah.</div>
         </section>
-        <section class="list-wrap">
-          <table class="file-table">
+
+        <!-- TAB: DRIVE SAYA -->
+        <section id="tab-files" class="hidden">
+          <div class="panel-head">
+            <div id="breadcrumbs" class="breadcrumbs"></div>
+            <div class="view-toggle" role="group" aria-label="Mode tampilan">
+              <button class="vt-btn active" data-view="list" type="button" title="Tampilan daftar">
+                <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+              </button>
+              <button class="vt-btn" data-view="grid" type="button" title="Tampilan kisi">
+                <svg viewBox="0 0 24 24"><path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="files-items-wrap"></div>
+          <div id="empty-state" class="empty hidden">Folder ini masih kosong. Seret file ke sini atau klik <strong>+ Baru</strong>.</div>
+        </section>
+
+        <!-- TAB: DIBAGIKAN -->
+        <section id="tab-shared" class="hidden">
+          <div class="panel-head">
+            <h1 class="page-title">Dibagikan kepada saya</h1>
+          </div>
+          <table class="drive-table">
             <thead>
               <tr>
                 <th>Nama</th>
-                <th class="col-size">Ukuran</th>
-                <th class="col-date">Diubah</th>
-                <th class="col-actions">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="file-rows"></tbody>
-          </table>
-          <div id="empty-state" class="empty hidden">Folder ini masih kosong.</div>
-        </section>
-      </section>
-
-      <!-- TAB: FOLDER BERSAMA -->
-      <section id="tab-shared" class="hidden">
-        <h3>Folder Bersama</h3>
-        <section class="list-wrap">
-          <table class="file-table">
-            <thead>
-              <tr>
-                <th>Nama Folder</th>
-                <th>Pemilik</th>
+                <th class="col-hide-sm">Pemilik</th>
                 <th>Akses</th>
-                <th>Aksi</th>
+                <th class="col-menu"></th>
               </tr>
             </thead>
             <tbody id="shared-rows"></tbody>
           </table>
           <div id="shared-empty" class="empty hidden">Belum ada folder yang dibagikan kepada Anda.</div>
         </section>
-      </section>
 
-      <!-- TAB: TEMPAT SAMPAH -->
-      <section id="tab-trash" class="hidden">
-        <p class="muted">Item di tempat sampah akan terhapus permanen secara otomatis setelah 30 hari.</p>
-        <section class="list-wrap">
-          <table class="file-table">
+        <!-- TAB: SAMPAH -->
+        <section id="tab-trash" class="hidden">
+          <div class="panel-head">
+            <h1 class="page-title">Sampah</h1>
+          </div>
+          <div class="trash-note">Item di Sampah akan dihapus permanen secara otomatis setelah 30 hari.</div>
+          <table class="drive-table">
             <thead>
               <tr>
                 <th>Nama</th>
-                <th class="col-size">Ukuran</th>
-                <th class="col-date">Dihapus</th>
-                <th>Aksi</th>
+                <th class="col-hide-sm">Ukuran</th>
+                <th class="col-hide-sm">Dihapus</th>
+                <th class="col-actions-trash">Aksi</th>
               </tr>
             </thead>
             <tbody id="trash-rows"></tbody>
           </table>
-          <div id="trash-empty" class="empty hidden">Tempat sampah kosong.</div>
+          <div id="trash-empty" class="empty hidden">Sampah kosong.</div>
         </section>
-      </section>
 
-      <!-- TAB: 2FA -->
-      <section id="tab-security" class="hidden">
-        <div class="card max-md">
-          <h3>Autentikasi Dua Faktor (2FA / TOTP)</h3>
-          <p id="totp-status" class="muted"></p>
-          <div class="toolbar">
-            <button id="totp-setup-btn" class="btn primary">Aktifkan / Atur Ulang 2FA</button>
-            <button id="totp-disable-btn" class="btn danger hidden">Nonaktifkan 2FA</button>
+        <!-- TAB: 2FA -->
+        <section id="tab-security" class="hidden">
+          <div class="panel-head">
+            <h1 class="page-title">Keamanan 2FA (TOTP)</h1>
           </div>
-          <div id="totp-enroll-box" class="hidden">
-            <p class="muted">Masukkan secret berikut ke Google Authenticator / Aegis / Bitwarden:</p>
-            <code id="totp-secret-text" class="secret-box"></code>
-            <label for="totp-verify-code">Masukkan kode 6 digit untuk verifikasi</label>
-            <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456">
-            <button id="totp-enable-btn" class="btn primary" style="margin-top:10px">Verifikasi &amp; Aktifkan</button>
+          <div class="subcard max-md">
+            <p id="totp-status" class="muted"></p>
+            <div class="btn-row">
+              <button id="totp-setup-btn" class="btn-primary" type="button">Aktifkan / Atur Ulang 2FA</button>
+              <button id="totp-disable-btn" class="btn-outline danger-text hidden" type="button">Nonaktifkan 2FA</button>
+            </div>
+            <div id="totp-enroll-box" class="hidden" style="margin-top:16px">
+              <p class="muted">Masukkan secret berikut ke Google Authenticator / Aegis / Bitwarden:</p>
+              <code id="totp-secret-text" class="secret-box"></code>
+              <div class="field">
+                <label for="totp-verify-code">Kode verifikasi 6 digit</label>
+                <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456">
+              </div>
+              <button id="totp-enable-btn" class="btn-primary" type="button">Verifikasi &amp; Aktifkan</button>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- TAB: ADMIN -->
-      <section id="tab-admin" class="hidden">
-        <div id="admin-stats" class="stats-grid"></div>
-
-        <div class="card" style="margin-top:16px">
-          <h3>Manajemen Pengguna</h3>
-          <form id="create-user-form" class="inline-form">
-            <input id="new-u-username" type="text" placeholder="Username" required>
-            <input id="new-u-name" type="text" placeholder="Nama lengkap" required>
-            <input id="new-u-pass" type="password" placeholder="Password (min 8)" required>
-            <select id="new-u-role">
-              <option value="staff">Staf</option>
-              <option value="admin">Admin</option>
-            </select>
-            <input id="new-u-quota" type="number" min="1" value="20" placeholder="Kuota GB">
-            <button type="submit" class="btn primary">Tambah Akun</button>
-          </form>
-          <div class="list-wrap" style="margin-top:12px">
-            <table class="file-table">
-              <thead>
-                <tr>
-                  <th>Username</th>
-                  <th>Nama</th>
-                  <th>Peran</th>
-                  <th>Terpakai / Kuota</th>
-                  <th>Status</th>
-                  <th>Aksi</th>
-                </tr>
-              </thead>
-              <tbody id="admin-user-rows"></tbody>
-            </table>
+        <!-- TAB: ADMIN -->
+        <section id="tab-admin" class="hidden">
+          <div class="panel-head">
+            <h1 class="page-title">Panel Admin</h1>
           </div>
-        </div>
+          <div id="admin-stats" class="stats-grid"></div>
 
-        <div class="card" style="margin-top:16px">
-          <h3>Log Aktivitas Terbaru</h3>
-          <div class="list-wrap">
-            <table class="file-table">
-              <thead>
-                <tr>
-                  <th>Waktu</th>
-                  <th>User</th>
-                  <th>Aksi</th>
-                  <th>Target</th>
-                  <th>IP</th>
-                </tr>
-              </thead>
-              <tbody id="admin-log-rows"></tbody>
-            </table>
+          <div class="subcard" style="margin-top:18px">
+            <h2 class="sub-title">Manajemen Pengguna</h2>
+            <form id="create-user-form" class="inline-form">
+              <input id="new-u-username" type="text" placeholder="Username" required>
+              <input id="new-u-name" type="text" placeholder="Nama lengkap" required>
+              <input id="new-u-pass" type="password" placeholder="Password (min 8)" required>
+              <select id="new-u-role">
+                <option value="staff">Staf</option>
+                <option value="admin">Admin</option>
+              </select>
+              <input id="new-u-quota" type="number" min="1" value="20" placeholder="Kuota GB">
+              <button type="submit" class="btn-primary">Tambah Akun</button>
+            </form>
+            <div class="table-scroll" style="margin-top:12px">
+              <table class="drive-table">
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Nama</th>
+                    <th>Peran</th>
+                    <th>Terpakai / Kuota</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-user-rows"></tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      </section>
-    </main>
+
+          <div class="subcard" style="margin-top:18px">
+            <h2 class="sub-title">Log Aktivitas Terbaru</h2>
+            <div class="table-scroll">
+              <table class="drive-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>User</th>
+                    <th>Aksi</th>
+                    <th>Target</th>
+                    <th>IP</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-log-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- FLOATING CONTEXT MENU (⋮) -->
+  <div id="ctx-menu" class="dropdown floating-ctx hidden"></div>
+
+  <!-- FLOATING UPLOAD TOAST -->
+  <div id="upload-panel" class="upload-toast hidden">
+    <div class="upload-toast-head">
+      <span>Status Upload</span>
+      <button id="upload-close-btn" class="icon-btn-sm" type="button" title="Tutup">✕</button>
+    </div>
+    <div id="upload-list" class="upload-toast-body"></div>
   </div>
 
   <!-- MODAL: PINDAH -->
   <div id="move-modal" class="modal hidden">
-    <div class="card modal-card">
+    <div class="modal-card">
       <h3>Pindahkan Item</h3>
       <p id="move-item-name" class="muted"></p>
-      <label for="move-target">ID Folder Tujuan (kosongkan untuk folder utama)</label>
-      <input id="move-target" type="number" min="1" placeholder="Misal: 5">
+      <div class="field">
+        <label for="move-target">ID Folder Tujuan (kosongkan untuk Drive Saya)</label>
+        <input id="move-target" type="number" min="1" placeholder="Misal: 5">
+      </div>
       <div class="modal-actions">
-        <button id="move-cancel" class="btn">Batal</button>
-        <button id="move-confirm" class="btn primary">Pindahkan</button>
+        <button id="move-cancel" class="btn-outline" type="button">Batal</button>
+        <button id="move-confirm" class="btn-primary" type="button">Pindahkan</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL: BAGIKAN -->
   <div id="share-modal" class="modal hidden">
-    <div class="card modal-card">
+    <div class="modal-card">
       <h3>Bagikan Folder</h3>
       <p id="share-folder-name" class="muted"></p>
-      <div id="share-list" class="muted" style="margin-bottom:10px"></div>
-      <label for="share-username">Username tujuan</label>
-      <input id="share-username" type="text" placeholder="contoh: budi">
-      <label for="share-perm">Hak akses</label>
-      <select id="share-perm">
-        <option value="read">Baca saja</option>
-        <option value="write">Baca &amp; Tulis</option>
-      </select>
+      <div id="share-list" class="share-list"></div>
+      <div class="field">
+        <label for="share-username">Username tujuan</label>
+        <input id="share-username" type="text" placeholder="contoh: budi">
+      </div>
+      <div class="field">
+        <label for="share-perm">Hak akses</label>
+        <select id="share-perm">
+          <option value="read">Penglihat (Baca saja)</option>
+          <option value="write">Editor (Baca &amp; Tulis)</option>
+        </select>
+      </div>
       <div class="modal-actions">
-        <button id="share-close" class="btn">Tutup</button>
-        <button id="share-save" class="btn primary">Simpan Akses</button>
+        <button id="share-close" class="btn-outline" type="button">Tutup</button>
+        <button id="share-save" class="btn-primary" type="button">Simpan</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL: PREVIEW -->
-  <div id="preview-modal" class="modal hidden">
-    <div class="card preview-card">
+  <div id="preview-modal" class="modal preview-backdrop hidden">
+    <div class="preview-card">
       <div class="preview-head">
         <strong id="preview-title"></strong>
-        <button id="preview-close" class="btn small">Tutup</button>
+        <div class="btn-row">
+          <a id="preview-download" class="btn-outline small" href="#">Unduh</a>
+          <button id="preview-close" class="btn-outline small" type="button">Tutup</button>
+        </div>
       </div>
       <div id="preview-body" class="preview-body"></div>
     </div>

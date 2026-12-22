@@ -4,12 +4,49 @@
     csrf: '',
     chunkSize: 20 * 1024 * 1024,
     parentId: null,
+    viewMode: localStorage.getItem('wd_view') || 'list',
+    activeTab: 'home',
     movingNode: null,
     sharingFolder: null,
-    activeTab: 'files',
+    ctxItem: null,
+    lastItems: [],
+    lastHomeItems: [],
   };
 
   const $ = (id) => document.getElementById(id);
+
+  const ICONS = {
+    folder: `<svg class="ftype-icon" viewBox="0 0 24 24"><path fill="#444746" d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`,
+    pdf: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#EA4335"/><text x="12" y="15" text-anchor="middle" font-size="6.8" font-weight="700" fill="#fff">PDF</text></svg>`,
+    image: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#EA4335"/><path fill="#fff" d="M7 17l3.5-4.5 2.5 3L16 12l3 5H7z"/></svg>`,
+    video: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="#EA4335"/><path fill="#fff" d="M10 8.5v7l6-3.5z"/></svg>`,
+    sheet: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#188038"/><path fill="#fff" d="M7 8h10v2H7zm0 3.5h4V16H7zm5.5 0H17V16h-4.5z"/></svg>`,
+    doc: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#1A73E8"/><path fill="#fff" d="M7 8h10v1.8H7zm0 3.5h10v1.8H7zm0 3.5h6.5v1.8H7z"/></svg>`,
+    zip: `<svg class="ftype-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#5F6368"/><path fill="#fff" d="M11 5h2v2h-2zm0 3h2v2h-2zm0 3h2v2h-2zm0 3h2v3h-2z"/></svg>`,
+    file: `<svg class="ftype-icon" viewBox="0 0 24 24"><path fill="#5F6368" d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>`,
+    drive: `<svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>`,
+    dots: `<svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>`,
+  };
+
+  function iconFor(item) {
+    if (item.is_dir) return ICONS.folder;
+    const n = (item.name || '').toLowerCase();
+    if (/\.pdf$/.test(n)) return ICONS.pdf;
+    if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(n)) return ICONS.image;
+    if (/\.(mp4|webm|ogg|ogv|mov|mkv)$/.test(n)) return ICONS.video;
+    if (/\.(xls|xlsx|csv|ods)$/.test(n)) return ICONS.sheet;
+    if (/\.(doc|docx|odt|txt|md|rtf)$/.test(n)) return ICONS.doc;
+    if (/\.(zip|rar|7z|tar|gz)$/.test(n)) return ICONS.zip;
+    return ICONS.file;
+  }
+
+  function isImage(name) {
+    return /\.(jpg|jpeg|png|gif|webp)$/i.test(name || '');
+  }
+
+  function isPreviewable(name) {
+    return /\.(jpg|jpeg|png|gif|webp|pdf|mp4|webm|ogg|ogv|mov)$/i.test(name || '');
+  }
 
   function fmtBytes(n) {
     if (!n || n <= 0) return '0 B';
@@ -19,16 +56,16 @@
     return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
-  function fmtDate(ts) {
+  function fmtShortDate(ts) {
+    if (!ts) return '-';
+    return new Date(ts * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  }
+
+  function fmtDateTime(ts) {
     if (!ts) return '-';
     return new Date(ts * 1000).toLocaleString('id-ID', {
       day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
     });
-  }
-
-  function isPreviewable(name) {
-    const lower = (name || '').toLowerCase();
-    return /\.(jpg|jpeg|png|gif|webp|pdf|mp4|webm|ogg|ogv|mov)$/.test(lower);
   }
 
   function showAlert(msg) {
@@ -36,6 +73,17 @@
     if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
     el.textContent = msg;
     el.classList.remove('hidden');
+  }
+
+  function closePopovers() {
+    $('new-menu').classList.add('hidden');
+    $('account-popover').classList.add('hidden');
+    $('ctx-menu').classList.add('hidden');
+  }
+
+  function setSidebarOpen(open) {
+    $('sidebar').classList.toggle('open', open);
+    $('sidebar-backdrop').classList.toggle('hidden', !open);
   }
 
   async function api(url, opts = {}) {
@@ -64,28 +112,50 @@
     $('login-view').classList.remove('hidden');
   }
 
+  function updateQuota(user) {
+    const used = user.used_bytes || 0;
+    const quota = user.quota_bytes || 1;
+    const pct = Math.min(100, Math.round((used / quota) * 100));
+    $('storage-fill').style.width = `${pct}%`;
+    $('quota-info').textContent = `${fmtBytes(used)} dari ${fmtBytes(quota)} telah digunakan`;
+  }
+
   function showApp(me) {
     state.user = me.user;
     state.csrf = me.csrf_token;
     state.chunkSize = me.chunk_size || (20 * 1024 * 1024);
-    $('user-label').textContent = `${me.user.display_name} (${me.user.role})`;
-    $('quota-info').textContent = `Terpakai ${fmtBytes(me.user.used_bytes)} / ${fmtBytes(me.user.quota_bytes)}`;
+    const initial = (me.user.display_name || me.user.username || 'U').trim().charAt(0).toUpperCase();
+    $('avatar-btn').textContent = initial;
+    $('popover-avatar').textContent = initial;
+    $('popover-name').textContent = me.user.display_name || me.user.username;
+    $('popover-role').textContent = `${me.user.username} • ${me.user.role === 'admin' ? 'Admin' : 'Staf'}`;
+    updateQuota(me.user);
     $('mount-warning').classList.toggle('hidden', !(me.disk && me.disk.mounted === false));
     $('totp-admin-warning').classList.toggle('hidden', !me.totp_setup_required);
     $('admin-tab-btn').classList.toggle('hidden', me.user.role !== 'admin');
     updateTOTPUI();
+    syncViewButtons();
     $('login-view').classList.add('hidden');
     $('app-view').classList.remove('hidden');
     switchTab(me.totp_setup_required ? 'security' : state.activeTab);
   }
 
+  function syncViewButtons() {
+    document.querySelectorAll('.vt-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === state.viewMode);
+    });
+  }
+
   function switchTab(tab) {
     state.activeTab = tab;
+    closePopovers();
+    setSidebarOpen(false);
     showAlert('');
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ['files', 'shared', 'trash', 'security', 'admin'].forEach((t) => {
+    document.querySelectorAll('.nav-pill').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    ['home', 'files', 'shared', 'trash', 'security', 'admin'].forEach((t) => {
       $(`tab-${t}`).classList.toggle('hidden', t !== tab);
     });
+    if (tab === 'home') loadHome();
     if (tab === 'files') loadFiles(state.parentId);
     if (tab === 'shared') loadShared();
     if (tab === 'trash') loadTrash();
@@ -102,24 +172,82 @@
     }
   }
 
+  async function refreshQuota() {
+    try {
+      const me = await api('/api/auth/me');
+      state.user = me.user;
+      updateQuota(me.user);
+    } catch {}
+  }
+
+  async function loadHome() {
+    showAlert('');
+    try {
+      const [rootData, sharedData] = await Promise.all([
+        api('/api/files'),
+        api('/api/shared'),
+      ]);
+      const items = rootData.items || [];
+      const shared = sharedData.items || [];
+      state.lastHomeItems = items;
+
+      // Suggested folder chips (own root folders + shared folders, up to 6)
+      const chipsWrap = $('home-folders');
+      chipsWrap.innerHTML = '';
+      const suggested = [
+        ...items.filter((x) => x.is_dir).map((f) => ({ id: f.id, name: f.name, sub: 'di Drive Saya', is_dir: true, owner_id: f.owner_id, parent_id: null })),
+        ...shared.map((f) => ({ id: f.id, name: f.name, sub: 'di Dibagikan', is_dir: true, owner_id: f.owner_id, parent_id: null })),
+      ].slice(0, 6);
+
+      if (suggested.length === 0) {
+        chipsWrap.innerHTML = `<div class="muted">Belum ada folder.</div>`;
+      } else {
+        suggested.forEach((f) => {
+          const chip = document.createElement('div');
+          chip.className = 'folder-chip';
+          chip.innerHTML = `${ICONS.folder}<div class="folder-chip-meta"><div class="folder-chip-name"></div><div class="folder-chip-sub"></div></div>`;
+          chip.querySelector('.folder-chip-name').textContent = f.name;
+          chip.querySelector('.folder-chip-sub').textContent = f.sub;
+          const menuBtn = document.createElement('button');
+          menuBtn.className = 'icon-btn-sm';
+          menuBtn.type = 'button';
+          menuBtn.innerHTML = ICONS.dots;
+          menuBtn.addEventListener('click', (e) => { e.stopPropagation(); openCtxMenu(e, f); });
+          chip.appendChild(menuBtn);
+          chip.addEventListener('click', () => { state.parentId = f.id; switchTab('files'); });
+          chipsWrap.appendChild(chip);
+        });
+      }
+
+      renderItemsInto($('home-items-wrap'), items, true);
+      $('home-empty').classList.toggle('hidden', items.length > 0);
+    } catch (e) { showAlert(e.message); }
+  }
+
   async function loadFiles(parentId) {
     state.parentId = parentId;
     showAlert('');
     const url = parentId ? `/api/files?parent_id=${encodeURIComponent(parentId)}` : '/api/files';
     try {
       const data = await api(url);
+      state.lastItems = data.items || [];
       renderBreadcrumbs(data.breadcrumbs || []);
-      renderRows(data.items || []);
+      renderItemsInto($('files-items-wrap'), state.lastItems, false);
+      $('empty-state').classList.toggle('hidden', state.lastItems.length > 0);
     } catch (e) { showAlert(e.message); }
   }
 
   async function doSearch(q) {
+    const trimmed = q.trim();
+    $('search-clear').classList.toggle('hidden', trimmed === '');
+    if (!trimmed) { switchTab(state.activeTab === 'home' ? 'home' : 'files'); return; }
     switchTab('files');
-    if (!q.trim()) { loadFiles(state.parentId); return; }
     try {
-      const data = await api(`/api/files/search?q=${encodeURIComponent(q.trim())}`);
-      renderBreadcrumbs([{ id: null, name: `Hasil pencarian: "${q.trim()}"` }]);
-      renderRows(data.items || []);
+      const data = await api(`/api/files/search?q=${encodeURIComponent(trimmed)}`);
+      state.lastItems = data.items || [];
+      renderBreadcrumbs([{ id: null, name: `Hasil: "${trimmed}"` }]);
+      renderItemsInto($('files-items-wrap'), state.lastItems, false);
+      $('empty-state').classList.toggle('hidden', state.lastItems.length > 0);
     } catch (e) { showAlert(e.message); }
   }
 
@@ -127,118 +255,199 @@
     const el = $('breadcrumbs');
     el.innerHTML = '';
     const rootBtn = document.createElement('button');
-    rootBtn.textContent = 'File Saya';
+    rootBtn.textContent = 'Drive Saya';
     rootBtn.addEventListener('click', () => loadFiles(null));
     el.appendChild(rootBtn);
     crumbs.forEach((c) => {
-      const sep = document.createElement('span'); sep.textContent = '/'; el.appendChild(sep);
-      const b = document.createElement('button'); b.textContent = c.name;
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep';
+      sep.textContent = '›';
+      el.appendChild(sep);
+      const b = document.createElement('button');
+      b.textContent = c.name;
       if (c.id) b.addEventListener('click', () => loadFiles(c.id));
       el.appendChild(b);
     });
   }
 
+  function openItem(item) {
+    if (item.is_dir) {
+      state.parentId = item.id;
+      switchTab('files');
+    } else if (isPreviewable(item.name)) {
+      openPreview(item);
+    } else {
+      window.location.href = `/api/files/${item.id}/download`;
+    }
+  }
+
+  function renderItemsInto(container, items, isHome) {
+    container.innerHTML = '';
+    if (!items || items.length === 0) return;
+
+    if (state.viewMode === 'grid') {
+      const grid = document.createElement('div');
+      grid.className = 'drive-grid';
+      items.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'grid-card';
+        const head = document.createElement('div');
+        head.className = 'grid-card-head';
+        head.innerHTML = iconFor(item);
+        const name = document.createElement('div');
+        name.className = 'grid-card-name';
+        name.textContent = item.name;
+        const dots = document.createElement('button');
+        dots.className = 'icon-btn-sm';
+        dots.type = 'button';
+        dots.innerHTML = ICONS.dots;
+        dots.addEventListener('click', (e) => { e.stopPropagation(); openCtxMenu(e, item); });
+        head.appendChild(name);
+        head.appendChild(dots);
+
+        const thumb = document.createElement('div');
+        thumb.className = 'grid-thumb';
+        if (!item.is_dir && isImage(item.name)) {
+          const img = document.createElement('img');
+          img.src = `/api/files/${item.id}/preview`;
+          img.alt = item.name;
+          img.loading = 'lazy';
+          thumb.appendChild(img);
+        } else {
+          thumb.innerHTML = iconFor(item);
+        }
+        card.appendChild(head);
+        card.appendChild(thumb);
+        card.addEventListener('click', () => openItem(item));
+        grid.appendChild(card);
+      });
+      container.appendChild(grid);
+      return;
+    }
+
+    // List view (exact Google Drive style)
+    const table = document.createElement('table');
+    table.className = 'drive-table';
+    table.innerHTML = isHome
+      ? `<thead><tr><th>Nama</th><th class="col-hide-sm">Alasan disarankan</th><th class="col-hide-sm">Lokasi</th><th class="col-menu"></th></tr></thead><tbody></tbody>`
+      : `<thead><tr><th>Nama</th><th class="col-hide-sm">Diubah</th><th class="col-hide-sm">Ukuran</th><th class="col-menu"></th></tr></thead><tbody></tbody>`;
+    const tbody = table.querySelector('tbody');
+
+    items.forEach((item) => {
+      const tr = document.createElement('tr');
+
+      const tdName = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `item-cell${item.is_dir ? ' is-folder' : ''}`;
+      btn.innerHTML = `${iconFor(item)}<span class="item-name-text"></span>`;
+      btn.querySelector('.item-name-text').textContent = item.name;
+      btn.addEventListener('click', () => openItem(item));
+      tdName.appendChild(btn);
+      tr.appendChild(tdName);
+
+      if (isHome) {
+        const tdReason = document.createElement('td');
+        tdReason.className = 'col-hide-sm muted';
+        tdReason.textContent = `Diubah • ${fmtShortDate(item.updated_at)}`;
+        tr.appendChild(tdReason);
+
+        const tdLoc = document.createElement('td');
+        tdLoc.className = 'col-hide-sm';
+        tdLoc.innerHTML = `<span class="loc-badge">${ICONS.drive}<span>Drive Saya</span></span>`;
+        tr.appendChild(tdLoc);
+      } else {
+        const tdDate = document.createElement('td');
+        tdDate.className = 'col-hide-sm muted';
+        tdDate.textContent = fmtShortDate(item.updated_at);
+        tr.appendChild(tdDate);
+
+        const tdSize = document.createElement('td');
+        tdSize.className = 'col-hide-sm muted';
+        tdSize.textContent = item.is_dir ? '—' : fmtBytes(item.size_bytes);
+        tr.appendChild(tdSize);
+      }
+
+      const tdMenu = document.createElement('td');
+      tdMenu.className = 'col-menu';
+      const dots = document.createElement('button');
+      dots.className = 'icon-btn-sm';
+      dots.type = 'button';
+      dots.innerHTML = ICONS.dots;
+      dots.addEventListener('click', (e) => { e.stopPropagation(); openCtxMenu(e, item); });
+      tdMenu.appendChild(dots);
+      tr.appendChild(tdMenu);
+
+      tbody.appendChild(tr);
+    });
+    container.appendChild(table);
+  }
+
+  function openCtxMenu(ev, item) {
+    closePopovers();
+    state.ctxItem = item;
+    const menu = $('ctx-menu');
+    menu.innerHTML = '';
+
+    const addAction = (label, fn, isDanger = false) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `menu-item${isDanger ? ' danger-text' : ''}`;
+      b.textContent = label;
+      b.addEventListener('click', () => { closePopovers(); fn(); });
+      menu.appendChild(b);
+    };
+
+    if (!item.is_dir && isPreviewable(item.name)) {
+      addAction('Preview', () => openPreview(item));
+    }
+    addAction(item.is_dir ? 'Unduh sebagai ZIP' : 'Unduh', () => {
+      window.location.href = item.is_dir ? `/api/folders/${item.id}/zip` : `/api/files/${item.id}/download`;
+    });
+
+    if (item.owner_id === state.user.id) {
+      if (item.is_dir) {
+        addAction('Bagikan', () => openShareModal(item));
+      }
+      addAction('Ubah nama', () => renameNode(item));
+      addAction('Pindahkan', () => {
+        state.movingNode = item;
+        $('move-item-name').textContent = `Memindahkan: ${item.name} (ID ${item.id})`;
+        $('move-target').value = item.parent_id || '';
+        $('move-modal').classList.remove('hidden');
+      });
+      const sep = document.createElement('div');
+      sep.className = 'popover-sep';
+      menu.appendChild(sep);
+      addAction('Pindahkan ke Sampah', () => deleteNode(item), true);
+    }
+
+    menu.classList.remove('hidden');
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const menuW = 210;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW));
+    const top = Math.max(8, Math.min(window.innerHeight - 240, rect.bottom + 4));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
   function openPreview(item) {
     $('preview-title').textContent = item.name;
+    $('preview-download').href = `/api/files/${item.id}/download`;
     const body = $('preview-body');
     body.innerHTML = '';
     const url = `/api/files/${item.id}/preview`;
-    const lower = item.name.toLowerCase();
-    if (/\.(jpg|jpeg|png|gif|webp)$/.test(lower)) {
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = item.name;
+    if (isImage(item.name)) {
+      const img = document.createElement('img'); img.src = url; img.alt = item.name;
       body.appendChild(img);
-    } else if (/\.pdf$/.test(lower)) {
-      const fr = document.createElement('iframe');
-      fr.src = url;
+    } else if (/\.pdf$/i.test(item.name)) {
+      const fr = document.createElement('iframe'); fr.src = url;
       body.appendChild(fr);
-    } else if (/\.(mp4|webm|ogg|ogv|mov)$/.test(lower)) {
-      const vid = document.createElement('video');
-      vid.src = url;
-      vid.controls = true;
-      vid.preload = 'metadata';
+    } else {
+      const vid = document.createElement('video'); vid.src = url; vid.controls = true; vid.preload = 'metadata';
       body.appendChild(vid);
     }
     $('preview-modal').classList.remove('hidden');
-  }
-
-  function renderRows(items) {
-    const tbody = $('file-rows');
-    tbody.innerHTML = '';
-    $('empty-state').classList.toggle('hidden', items.length > 0);
-    items.forEach((item) => {
-      const tr = document.createElement('tr');
-      const tdName = document.createElement('td');
-      const link = document.createElement('button');
-      link.className = item.is_dir ? 'node-link dir' : 'node-link';
-      link.textContent = `${item.is_dir ? '📁 ' : '📄 '}${item.name}`;
-      link.addEventListener('click', () => {
-        if (item.is_dir) loadFiles(item.id);
-        else if (isPreviewable(item.name)) openPreview(item);
-        else window.location.href = `/api/files/${item.id}/download`;
-      });
-      tdName.appendChild(link);
-      tr.appendChild(tdName);
-
-      const tdSize = document.createElement('td');
-      tdSize.className = 'col-size';
-      tdSize.textContent = item.is_dir ? '-' : fmtBytes(item.size_bytes);
-      tr.appendChild(tdSize);
-
-      const tdDate = document.createElement('td');
-      tdDate.className = 'col-date';
-      tdDate.textContent = fmtDate(item.updated_at);
-      tr.appendChild(tdDate);
-
-      const tdAct = document.createElement('td');
-      const wrap = document.createElement('div');
-      wrap.className = 'actions';
-
-      if (!item.is_dir && isPreviewable(item.name)) {
-        const pv = document.createElement('button');
-        pv.className = 'btn small'; pv.textContent = 'Preview';
-        pv.addEventListener('click', () => openPreview(item));
-        wrap.appendChild(pv);
-      }
-
-      const dl = document.createElement('a');
-      dl.className = 'btn small';
-      dl.href = item.is_dir ? `/api/folders/${item.id}/zip` : `/api/files/${item.id}/download`;
-      dl.textContent = item.is_dir ? 'ZIP' : 'Unduh';
-      wrap.appendChild(dl);
-
-      if (item.owner_id === state.user.id) {
-        if (item.is_dir) {
-          const sh = document.createElement('button');
-          sh.className = 'btn small'; sh.textContent = 'Bagikan';
-          sh.addEventListener('click', () => openShareModal(item));
-          wrap.appendChild(sh);
-        }
-        const rn = document.createElement('button');
-        rn.className = 'btn small'; rn.textContent = 'Ubah Nama';
-        rn.addEventListener('click', () => renameNode(item));
-        wrap.appendChild(rn);
-
-        const mv = document.createElement('button');
-        mv.className = 'btn small'; mv.textContent = 'Pindah';
-        mv.addEventListener('click', () => {
-          state.movingNode = item;
-          $('move-item-name').textContent = `Memindahkan: ${item.name} (ID ${item.id})`;
-          $('move-target').value = item.parent_id || '';
-          $('move-modal').classList.remove('hidden');
-        });
-        wrap.appendChild(mv);
-
-        const del = document.createElement('button');
-        del.className = 'btn small danger'; del.textContent = 'Hapus';
-        del.addEventListener('click', () => deleteNode(item));
-        wrap.appendChild(del);
-      }
-      tdAct.appendChild(wrap);
-      tr.appendChild(tdAct);
-      tbody.appendChild(tr);
-    });
   }
 
   async function renameNode(item) {
@@ -249,15 +458,16 @@
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim() }),
       });
-      loadFiles(state.parentId);
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
     } catch (e) { showAlert(e.message); }
   }
 
   async function deleteNode(item) {
-    if (!confirm(`Hapus "${item.name}" ke tempat sampah?`)) return;
+    if (!confirm(`Pindahkan "${item.name}" ke Sampah?`)) return;
     try {
       await api(`/api/nodes/${item.id}`, { method: 'DELETE' });
-      loadFiles(state.parentId);
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
+      refreshQuota();
     } catch (e) { showAlert(e.message); }
   }
 
@@ -270,15 +480,17 @@
       $('shared-empty').classList.toggle('hidden', items.length > 0);
       items.forEach((f) => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td></td><td></td><td></td><td></td>`;
+        tr.innerHTML = `<td></td><td class="col-hide-sm muted"></td><td class="muted"></td><td class="col-menu"></td>`;
         const b = document.createElement('button');
-        b.className = 'node-link dir'; b.textContent = `📁 ${f.name}`;
+        b.type = 'button'; b.className = 'item-cell is-folder';
+        b.innerHTML = `${ICONS.folder}<span class="item-name-text"></span>`;
+        b.querySelector('.item-name-text').textContent = f.name;
         b.addEventListener('click', () => { state.parentId = f.id; switchTab('files'); });
         tr.children[0].appendChild(b);
         tr.children[1].textContent = f.owner_name;
-        tr.children[2].textContent = f.permission === 'write' ? 'Baca & Tulis' : 'Baca saja';
+        tr.children[2].textContent = f.permission === 'write' ? 'Editor' : 'Penglihat';
         const openBtn = document.createElement('button');
-        openBtn.className = 'btn small'; openBtn.textContent = 'Buka';
+        openBtn.type = 'button'; openBtn.className = 'btn-outline small'; openBtn.textContent = 'Buka';
         openBtn.addEventListener('click', () => { state.parentId = f.id; switchTab('files'); });
         tr.children[3].appendChild(openBtn);
         tbody.appendChild(tr);
@@ -300,14 +512,14 @@
       const el = $('share-list');
       el.innerHTML = '';
       const items = data.items || [];
-      if (items.length === 0) { el.textContent = 'Belum dibagikan ke siapa pun.'; return; }
+      if (items.length === 0) { el.innerHTML = `<span class="muted">Belum dibagikan ke siapa pun.</span>`; return; }
       items.forEach((s) => {
         const div = document.createElement('div');
-        div.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin:4px 0';
+        div.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #E0E3E7';
         const span = document.createElement('span');
-        span.textContent = `${s.username} — ${s.permission === 'write' ? 'Baca & Tulis' : 'Baca saja'}`;
+        span.textContent = `${s.username} • ${s.permission === 'write' ? 'Editor' : 'Penglihat'}`;
         const rm = document.createElement('button');
-        rm.className = 'btn small danger'; rm.textContent = 'Cabut';
+        rm.type = 'button'; rm.className = 'btn-outline small danger-text'; rm.textContent = 'Cabut';
         rm.addEventListener('click', async () => {
           await api(`/api/folders/${state.sharingFolder.id}/shares/${s.user_id}`, { method: 'DELETE' });
           refreshShareList();
@@ -326,26 +538,33 @@
       $('trash-empty').classList.toggle('hidden', items.length > 0);
       items.forEach((it) => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td></td><td class="col-size"></td><td class="col-date"></td><td></td>`;
-        tr.children[0].textContent = `${it.is_dir ? '📁 ' : '📄 '}${it.name}`;
-        tr.children[1].textContent = it.is_dir ? '-' : fmtBytes(it.size_bytes);
-        tr.children[2].textContent = fmtDate(it.trashed_at);
-        const wrap = document.createElement('div'); wrap.className = 'actions';
+        tr.innerHTML = `<td></td><td class="col-hide-sm muted"></td><td class="col-hide-sm muted"></td><td class="col-actions-trash"></td>`;
+        const wrapName = document.createElement('div');
+        wrapName.className = 'item-cell';
+        wrapName.innerHTML = `${iconFor(it)}<span class="item-name-text"></span>`;
+        wrapName.querySelector('.item-name-text').textContent = it.name;
+        tr.children[0].appendChild(wrapName);
+        tr.children[1].textContent = it.is_dir ? '—' : fmtBytes(it.size_bytes);
+        tr.children[2].textContent = fmtShortDate(it.trashed_at);
+
+        const acts = document.createElement('div');
+        acts.className = 'btn-row';
+        acts.style.justifyContent = 'flex-end';
         const resBtn = document.createElement('button');
-        resBtn.className = 'btn small'; resBtn.textContent = 'Pulihkan';
+        resBtn.type = 'button'; resBtn.className = 'btn-outline small'; resBtn.textContent = 'Pulihkan';
         resBtn.addEventListener('click', async () => {
           await api(`/api/trash/${it.id}/restore`, { method: 'POST' });
           loadTrash();
         });
         const delBtn = document.createElement('button');
-        delBtn.className = 'btn small danger'; delBtn.textContent = 'Hapus Permanen';
+        delBtn.type = 'button'; delBtn.className = 'btn-outline small danger-text'; delBtn.textContent = 'Hapus Permanen';
         delBtn.addEventListener('click', async () => {
           if (!confirm(`Hapus permanen "${it.name}"?`)) return;
           await api(`/api/trash/${it.id}`, { method: 'DELETE' });
-          loadTrash();
+          loadTrash(); refreshQuota();
         });
-        wrap.appendChild(resBtn); wrap.appendChild(delBtn);
-        tr.children[3].appendChild(wrap);
+        acts.appendChild(resBtn); acts.appendChild(delBtn);
+        tr.children[3].appendChild(acts);
         tbody.appendChild(tr);
       });
     } catch (e) { showAlert(e.message); }
@@ -354,7 +573,7 @@
   function updateTOTPUI() {
     if (!state.user) return;
     $('totp-status').textContent = state.user.totp_enabled
-      ? 'Status 2FA: AKTIF'
+      ? 'Status 2FA: AKTIF — akun Anda dilindungi kode TOTP 6 digit.'
       : 'Status 2FA: NONAKTIF';
     $('totp-disable-btn').classList.toggle('hidden', !state.user.totp_enabled || state.user.role === 'admin');
   }
@@ -371,7 +590,7 @@
       $('admin-stats').innerHTML = `
         <div class="stat-card"><div class="stat-label">Versi Aplikasi</div><div class="stat-value">${ov.version}</div></div>
         <div class="stat-card"><div class="stat-label">Sisa HDD</div><div class="stat-value">${d.mounted === false ? 'TIDAK TER-MOUNT' : `${fmtBytes(d.free_bytes)} / ${fmtBytes(d.total_bytes)}`}</div></div>
-        <div class="stat-card"><div class="stat-label">Backup Terakhir</div><div class="stat-value">${bk.status || '-'}${bk.timestamp ? `<div class="muted" style="font-weight:400">${bk.timestamp}</div>` : ''}</div></div>
+        <div class="stat-card"><div class="stat-label">Backup Terakhir</div><div class="stat-value">${bk.status || '-'}${bk.timestamp ? `<div class="muted-sm" style="margin-top:4px">${bk.timestamp}</div>` : ''}</div></div>
         <div class="stat-card"><div class="stat-label">Jumlah Akun</div><div class="stat-value">${ov.user_count}</div></div>
       `;
 
@@ -385,9 +604,9 @@
         tr.children[2].textContent = u.role;
         tr.children[3].textContent = `${fmtBytes(u.used_bytes)} / ${fmtBytes(u.quota_bytes)}`;
         tr.children[4].textContent = u.is_active ? 'Aktif' : 'Nonaktif';
-        const wrap = document.createElement('div'); wrap.className = 'actions';
+        const wrap = document.createElement('div'); wrap.className = 'btn-row';
         const toggle = document.createElement('button');
-        toggle.className = 'btn small'; toggle.textContent = u.is_active ? 'Nonaktifkan' : 'Aktifkan';
+        toggle.type = 'button'; toggle.className = 'btn-outline small'; toggle.textContent = u.is_active ? 'Nonaktifkan' : 'Aktifkan';
         toggle.addEventListener('click', async () => {
           await api(`/api/admin/users/${u.id}`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -396,7 +615,7 @@
           loadAdmin();
         });
         const rst = document.createElement('button');
-        rst.className = 'btn small'; rst.textContent = 'Reset PW';
+        rst.type = 'button'; rst.className = 'btn-outline small'; rst.textContent = 'Reset PW';
         rst.addEventListener('click', async () => {
           const pw = prompt(`Password baru untuk ${u.username} (min 8 karakter):`);
           if (!pw) return;
@@ -407,7 +626,7 @@
           alert('Password berhasil direset.');
         });
         const qt = document.createElement('button');
-        qt.className = 'btn small'; qt.textContent = 'Kuota';
+        qt.type = 'button'; qt.className = 'btn-outline small'; qt.textContent = 'Kuota';
         qt.addEventListener('click', async () => {
           const gb = prompt(`Kuota baru (GB) untuk ${u.username}:`, Math.round(u.quota_bytes / (1024 ** 3)));
           if (!gb) return;
@@ -427,7 +646,7 @@
       (lg.items || []).forEach((l) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `<td></td><td></td><td></td><td></td><td></td>`;
-        tr.children[0].textContent = fmtDate(l.created_at);
+        tr.children[0].textContent = fmtDateTime(l.created_at);
         tr.children[1].textContent = l.username || '-';
         tr.children[2].textContent = l.action;
         tr.children[3].textContent = l.target_name || '-';
@@ -475,26 +694,102 @@
         if (received.has(i)) { fill.style.width = `${Math.round(((i + 1) / totalChunks) * 100)}%`; continue; }
         const start = i * chunkSize;
         const end = Math.min(start + chunkSize, file.size);
-        status.textContent = `Mengunggah bagian ${i + 1}/${totalChunks}...`;
+        status.textContent = `${Math.round(((i) / totalChunks) * 100)}%`;
         await api(`/api/uploads/${encodeURIComponent(session.id)}/chunks/${i}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(start, end),
         });
         received.add(i);
         fill.style.width = `${Math.round((received.size / totalChunks) * 100)}%`;
       }
-      status.textContent = 'Menyelesaikan...';
+      status.textContent = 'Menyimpan...';
       await api(`/api/uploads/${encodeURIComponent(session.id)}/complete`, { method: 'POST' });
       localStorage.removeItem(lsKey);
       fill.style.width = '100%'; status.textContent = 'Selesai';
-      loadFiles(state.parentId);
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
+      refreshQuota();
     } catch (e) {
-      status.textContent = `Gagal: ${e.message}`;
+      status.textContent = 'Gagal';
       showAlert(`Upload "${file.name}" terhenti: ${e.message}. Pilih ulang file yang sama untuk melanjutkan.`);
     }
   }
 
-  // Event listeners
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  // Event wiring
+  document.addEventListener('click', closePopovers);
+  $('menu-toggle').addEventListener('click', (e) => { e.stopPropagation(); setSidebarOpen(!$('sidebar').classList.contains('open')); });
+  $('sidebar-backdrop').addEventListener('click', () => setSidebarOpen(false));
+  $('brand-home-link').addEventListener('click', (e) => { e.preventDefault(); switchTab('home'); });
+
+  $('new-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = $('new-menu').classList.contains('hidden');
+    closePopovers();
+    if (isHidden) $('new-menu').classList.remove('hidden');
+  });
+  $('avatar-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = $('account-popover').classList.contains('hidden');
+    closePopovers();
+    if (isHidden) $('account-popover').classList.remove('hidden');
+  });
+  $('popover-2fa').addEventListener('click', () => switchTab('security'));
+  $('security-top-btn').addEventListener('click', () => switchTab('security'));
+  $('goto-2fa-btn').addEventListener('click', () => switchTab('security'));
+  $('refresh-top-btn').addEventListener('click', () => switchTab(state.activeTab));
+
+  document.querySelectorAll('.nav-pill').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  document.querySelectorAll('.vt-btn').forEach((b) => b.addEventListener('click', () => {
+    state.viewMode = b.dataset.view;
+    localStorage.setItem('wd_view', state.viewMode);
+    syncViewButtons();
+    if (state.activeTab === 'home') renderItemsInto($('home-items-wrap'), state.lastHomeItems, true);
+    if (state.activeTab === 'files') renderItemsInto($('files-items-wrap'), state.lastItems, false);
+  }));
+
+  $('menu-new-folder').addEventListener('click', async () => {
+    closePopovers();
+    setSidebarOpen(false);
+    const name = prompt('Nama folder baru:');
+    if (!name || !name.trim()) return;
+    try {
+      await api('/api/folders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), parent_id: state.activeTab === 'files' ? state.parentId : null }),
+      });
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
+    } catch (e) { showAlert(e.message); }
+  });
+
+  $('file-input').addEventListener('change', (ev) => {
+    closePopovers();
+    setSidebarOpen(false);
+    Array.from(ev.target.files || []).forEach(uploadFile);
+    ev.target.value = '';
+  });
+  $('upload-close-btn').addEventListener('click', () => $('upload-panel').classList.add('hidden'));
+
+  // Drag & drop directly onto the main white panel
+  const panel = $('content-panel');
+  let dragDepth = 0;
+  panel.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    e.preventDefault(); dragDepth++;
+    $('drop-overlay').classList.remove('hidden');
+  });
+  panel.addEventListener('dragover', (e) => { e.preventDefault(); });
+  panel.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) $('drop-overlay').classList.add('hidden');
+  });
+  panel.addEventListener('drop', (e) => {
+    e.preventDefault(); dragDepth = 0;
+    $('drop-overlay').classList.add('hidden');
+    if (e.dataTransfer && e.dataTransfer.files) {
+      Array.from(e.dataTransfer.files).forEach(uploadFile);
+    }
+  });
+
+  $('search-form').addEventListener('submit', (ev) => { ev.preventDefault(); doSearch($('search-input').value); });
+  $('search-clear').addEventListener('click', () => { $('search-input').value = ''; $('search-clear').classList.add('hidden'); loadFiles(null); });
 
   $('login-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -521,27 +816,6 @@
     showLogin();
   });
 
-  $('search-form').addEventListener('submit', (ev) => { ev.preventDefault(); doSearch($('search-input').value); });
-  $('new-folder-btn').addEventListener('click', async () => {
-    const name = prompt('Nama folder baru:'); if (!name || !name.trim()) return;
-    try {
-      await api('/api/folders', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), parent_id: state.parentId }),
-      });
-      loadFiles(state.parentId);
-    } catch (e) { showAlert(e.message); }
-  });
-  $('refresh-btn').addEventListener('click', () => loadFiles(state.parentId));
-  $('file-input').addEventListener('change', (ev) => {
-    Array.from(ev.target.files || []).forEach(uploadFile); ev.target.value = '';
-  });
-
-  const dz = $('dropzone');
-  ['dragenter', 'dragover'].forEach((evt) => dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
-  ['dragleave', 'drop'].forEach((evt) => dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
-  dz.addEventListener('drop', (e) => Array.from(e.dataTransfer.files || []).forEach(uploadFile));
-
   $('move-cancel').addEventListener('click', () => $('move-modal').classList.add('hidden'));
   $('move-confirm').addEventListener('click', async () => {
     if (!state.movingNode) return;
@@ -551,7 +825,8 @@
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ move: true, new_parent_id: raw === '' ? null : parseInt(raw, 10) }),
       });
-      $('move-modal').classList.add('hidden'); state.movingNode = null; loadFiles(state.parentId);
+      $('move-modal').classList.add('hidden'); state.movingNode = null;
+      state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
     } catch (e) { showAlert(e.message); }
   });
 
