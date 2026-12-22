@@ -122,7 +122,20 @@ func (s *Server) routes() {
 	sub, err := fs.Sub(web.Assets, ".")
 	if err == nil {
 		fileServer := http.FileServer(http.FS(sub))
-		s.mux.Handle("/", fileServer)
+		indexBytes, _ := fs.ReadFile(sub, "index.html")
+		s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				body := string(indexBytes)
+				body = strings.ReplaceAll(body, `href="/style.css"`, `href="/style.css?v=`+s.Version+`"`)
+				body = strings.ReplaceAll(body, `src="/app.js"`, `src="/app.js?v=`+s.Version+`"`)
+				_, _ = io.WriteString(w, body)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+			fileServer.ServeHTTP(w, r)
+		})
 	}
 }
 
