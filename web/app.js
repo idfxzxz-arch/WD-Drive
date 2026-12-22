@@ -148,7 +148,8 @@
     syncViewButtons();
     $('login-view').classList.add('hidden');
     $('app-view').classList.remove('hidden');
-    switchTab(me.totp_setup_required ? 'security' : state.activeTab);
+    state.parentId = null;
+    switchTab('home');
   }
 
   function syncViewButtons() {
