@@ -43,7 +43,7 @@ func Load() Config {
 		ChunkSize:      getEnvInt64("KANTORDRIVE_CHUNK_SIZE", DefaultChunkSize),
 		MaxUploadSize:  getEnvInt64("KANTORDRIVE_MAX_UPLOAD_SIZE", 10*1024*1024*1024), // 10 GB default cap
 		DefaultQuota:    getEnvInt64("KANTORDRIVE_DEFAULT_QUOTA", 0), // 0 = full HDD shared capacity
-		SharedWorkspace: getEnvBool("KANTORDRIVE_SHARED_WORKSPACE", true),
+		SharedWorkspace: getEnvBool("KANTORDRIVE_SHARED_WORKSPACE", false),
 		BackupMetaPath:  getEnv("KANTORDRIVE_BACKUP_STATUS", "/var/lib/kantordrive/backup_status.json"),
 	}
 }
