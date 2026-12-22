@@ -651,12 +651,32 @@
       ]);
       const d = ov.disk || {};
       const bk = ov.backup || {};
-      $('admin-stats').innerHTML = `
-        <div class="stat-card"><div class="stat-label">Versi Aplikasi</div><div class="stat-value">${ov.version}</div></div>
-        <div class="stat-card"><div class="stat-label">Sisa HDD</div><div class="stat-value">${d.mounted === false ? 'TIDAK TER-MOUNT' : `${fmtBytes(d.free_bytes)} / ${fmtBytes(d.total_bytes)}`}</div></div>
-        <div class="stat-card"><div class="stat-label">Backup Terakhir</div><div class="stat-value">${bk.status || '-'}${bk.timestamp ? `<div class="muted-sm" style="margin-top:4px">${bk.timestamp}</div>` : ''}</div></div>
-        <div class="stat-card"><div class="stat-label">Jumlah Akun</div><div class="stat-value">${ov.user_count}</div></div>
-      `;
+      const statsEl = $('admin-stats');
+      statsEl.innerHTML = '';
+      const addStat = (label, value, sub = '') => {
+        const card = document.createElement('div');
+        card.className = 'stat-card';
+        const lbl = document.createElement('div');
+        lbl.className = 'stat-label';
+        lbl.textContent = label;
+        const val = document.createElement('div');
+        val.className = 'stat-value';
+        val.textContent = value;
+        if (sub) {
+          const s = document.createElement('div');
+          s.className = 'muted-sm';
+          s.style.marginTop = '4px';
+          s.textContent = sub;
+          val.appendChild(s);
+        }
+        card.appendChild(lbl);
+        card.appendChild(val);
+        statsEl.appendChild(card);
+      };
+      addStat('Versi Aplikasi', String(ov.version || '-'));
+      addStat('Sisa HDD', d.mounted === false ? 'TIDAK TER-MOUNT' : `${fmtBytes(d.free_bytes)} / ${fmtBytes(d.total_bytes)}`);
+      addStat('Backup Terakhir', String(bk.status || '-'), bk.timestamp ? String(bk.timestamp) : '');
+      addStat('Jumlah Akun', String(ov.user_count ?? 0));
 
       const utbody = $('admin-user-rows');
       utbody.innerHTML = '';

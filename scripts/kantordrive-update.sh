@@ -134,6 +134,8 @@ for _ in $(seq 1 15); do
 done
 
 if [[ "${HEALTH_OK}" -eq 1 ]]; then
+  # Simpan maksimal 10 backup DB pre-update terbaru agar disk tetap rapi
+  ls -1t "${BACKUP_DIR}"/pre-update-*.db 2>/dev/null | tail -n +11 | xargs -r rm -f || true
   echo "kantordrive-update: berhasil update ke ${LATEST_TAG}."
   exit 0
 fi
