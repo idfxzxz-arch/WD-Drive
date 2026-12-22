@@ -48,6 +48,79 @@ func List(db *sql.DB, userID int64) ([]Item, error) {
 	return items, rows.Err()
 }
 
+func ListAll(db *sql.DB) ([]Item, error) {
+	rows, err := db.Query(
+		`SELECT id, name, is_dir, size_bytes, trashed_at, original_parent_id
+		 FROM nodes WHERE trashed_at IS NOT NULL
+		 ORDER BY trashed_at DESC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]Item, 0)
+	for rows.Next() {
+		var it Item
+		var isDir int
+		var orig sql.NullInt64
+		if err := rows.Scan(&it.ID, &it.Name, &isDir, &it.SizeBytes, &it.TrashedAt, &orig); err != nil {
+			return nil, err
+		}
+		it.IsDir = isDir == 1
+		if orig.Valid {
+			v := orig.Int64
+			it.OriginalParentID = &v
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+func RestoreAny(db *sql.DB, nodeID int64) error {
+	var orig sql.NullInt64
+	if err := db.QueryRow(
+		`SELECT original_parent_id FROM nodes WHERE id = ? AND trashed_at IS NOT NULL`,
+		nodeID,
+	).Scan(&orig); err != nil {
+		return errors.New("item tidak ditemukan di tempat sampah")
+	}
+
+	var targetParent any = nil
+	if orig.Valid {
+		var exists int
+		if err := db.QueryRow(
+			`SELECT COUNT(1) FROM nodes WHERE id = ? AND is_dir = 1 AND trashed_at IS NULL`,
+			orig.Int64,
+		).Scan(&exists); err == nil && exists > 0 {
+			targetParent = orig.Int64
+		}
+	}
+	_, err := db.Exec(
+		`UPDATE nodes SET trashed_at = NULL, parent_id = ?, original_parent_id = NULL, updated_at = ? WHERE id = ?`,
+		targetParent, time.Now().Unix(), nodeID,
+	)
+	return err
+}
+
+func DeletePermanentAny(db *sql.DB, store *storage.Store, nodeID int64) error {
+	var count int
+	if err := db.QueryRow(
+		`SELECT COUNT(1) FROM nodes WHERE id = ? AND trashed_at IS NOT NULL`,
+		nodeID,
+	).Scan(&count); err != nil || count == 0 {
+		return errors.New("item tidak ditemukan di tempat sampah")
+	}
+	keys, _ := collectKeys(db, nodeID)
+	if _, err := db.Exec(`DELETE FROM nodes WHERE id = ?`, nodeID); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		_ = store.RemoveFile(k)
+	}
+	return nil
+}
+
 func Restore(db *sql.DB, nodeID, userID int64) error {
 	var orig sql.NullInt64
 	if err := db.QueryRow(

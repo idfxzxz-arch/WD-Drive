@@ -230,3 +230,53 @@ func TestPreviewSafety(t *testing.T) {
 		t.Fatalf("expected attachment for html, got %q", r.Header.Get("Content-Disposition"))
 	}
 }
+
+func TestSharedWorkspaceMode(t *testing.T) {
+	srv, ts := setupTestServer(t, false)
+	srv.Cfg.SharedWorkspace = true
+
+	if _, err := auth.CreateUser(srv.DB, "ayu", "Ayu Finance", "passwordayu", "staff", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.CreateUser(srv.DB, "nayla", "Nayla Finance", "passwordnayla", "staff", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	ayuCookie, ayuCSRF := loginTest(t, ts, "ayu", "passwordayu", "198.51.100.20")
+	naylaCookie, naylaCSRF := loginTest(t, ts, "nayla", "passwordnayla", "198.51.100.21")
+
+	// Ayu creates a folder at root.
+	req, _ := http.NewRequest("POST", ts.URL+"/api/folders", bytes.NewBufferString(`{"name":"Kas-Kantor"}`))
+	req.AddCookie(ayuCookie)
+	req.Header.Set("X-CSRF-Token", ayuCSRF)
+	r, err := http.DefaultClient.Do(req)
+	if err != nil || r.StatusCode != http.StatusCreated {
+		t.Fatalf("ayu create folder failed: %v %d", err, r.StatusCode)
+	}
+	var folder Node
+	_ = json.NewDecoder(r.Body).Decode(&folder)
+	_ = r.Body.Close()
+
+	// Nayla immediately sees Ayu's folder in root without manual sharing.
+	req, _ = http.NewRequest("GET", ts.URL+"/api/files", nil)
+	req.AddCookie(naylaCookie)
+	r, _ = http.DefaultClient.Do(req)
+	var listRes struct {
+		Items []Node `json:"items"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&listRes)
+	_ = r.Body.Close()
+	if len(listRes.Items) != 1 || listRes.Items[0].Name != "Kas-Kantor" {
+		t.Fatalf("expected nayla to see Ayu's folder, got %+v", listRes.Items)
+	}
+
+	// Nayla can rename Ayu's folder directly in shared workspace mode.
+	req, _ = http.NewRequest("PATCH", fmt.Sprintf("%s/api/nodes/%d", ts.URL, folder.ID), bytes.NewBufferString(`{"name":"Kas-2026"}`))
+	req.AddCookie(naylaCookie)
+	req.Header.Set("X-CSRF-Token", naylaCSRF)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("expected nayla rename to succeed, got %d", r.StatusCode)
+	}
+}

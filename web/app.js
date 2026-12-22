@@ -11,6 +11,7 @@
     ctxItem: null,
     lastItems: [],
     lastHomeItems: [],
+    sharedWorkspace: true,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -133,6 +134,7 @@
     state.user = me.user;
     state.csrf = me.csrf_token;
     state.chunkSize = me.chunk_size || (20 * 1024 * 1024);
+    state.sharedWorkspace = Boolean(me.shared_workspace);
     const initial = (me.user.display_name || me.user.username || 'U').trim().charAt(0).toUpperCase();
     $('avatar-btn').textContent = initial;
     $('popover-avatar').textContent = initial;
@@ -414,8 +416,8 @@
       window.location.href = item.is_dir ? `/api/folders/${item.id}/zip` : `/api/files/${item.id}/download`;
     });
 
-    if (item.owner_id === state.user.id) {
-      if (item.is_dir) {
+    if (state.sharedWorkspace || item.owner_id === state.user.id) {
+      if (item.is_dir && !state.sharedWorkspace) {
         addAction('Bagikan', () => openShareModal(item));
       }
       addAction('Ubah nama', () => renameNode(item));

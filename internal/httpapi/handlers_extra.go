@@ -313,7 +313,7 @@ func (s *Server) handlePreviewFile(w http.ResponseWriter, r *http.Request, sess 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	perm, _, err := share.ResolvePermission(s.DB, sess.User.ID, id)
+	perm, _, err := s.resolveAccess(sess.User.ID, id)
 	if err != nil || perm == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "File tidak ditemukan."})
 		return
@@ -351,7 +351,15 @@ func (s *Server) handlePreviewFile(w http.ResponseWriter, r *http.Request, sess 
 }
 
 func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	items, err := trash.List(s.DB, sess.User.ID)
+	var (
+		items []trash.Item
+		err   error
+	)
+	if s.Cfg.SharedWorkspace {
+		items, err = trash.ListAll(s.DB)
+	} else {
+		items, err = trash.List(s.DB, sess.User.ID)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Gagal memuat tempat sampah."})
 		return
@@ -369,7 +377,12 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request, sess
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	if err := trash.Restore(s.DB, id, sess.User.ID); err != nil {
+	if s.Cfg.SharedWorkspace {
+		err = trash.RestoreAny(s.DB, id)
+	} else {
+		err = trash.Restore(s.DB, id, sess.User.ID)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": capitalize(err.Error())})
 		return
 	}
@@ -387,7 +400,12 @@ func (s *Server) handleDeleteTrashPermanent(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	if err := trash.DeletePermanent(s.DB, s.Store, id, sess.User.ID); err != nil {
+	if s.Cfg.SharedWorkspace {
+		err = trash.DeletePermanentAny(s.DB, s.Store, id)
+	} else {
+		err = trash.DeletePermanent(s.DB, s.Store, id, sess.User.ID)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": capitalize(err.Error())})
 		return
 	}

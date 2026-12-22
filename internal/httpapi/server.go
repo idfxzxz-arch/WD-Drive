@@ -212,6 +212,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"user":                user,
 		"csrf_token":          csrfToken,
 		"chunk_size":          s.Cfg.ChunkSize,
+		"shared_workspace":    s.Cfg.SharedWorkspace,
 		"totp_setup_required": user.Role == "admin" && !totpEnabled,
 	})
 }
@@ -230,8 +231,45 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		"chunk_size":          s.Cfg.ChunkSize,
 		"disk":                s.Store.DiskUsage(),
 		"version":             s.Version,
+		"shared_workspace":    s.Cfg.SharedWorkspace,
 		"totp_setup_required": sess.User.Role == "admin" && !sess.User.TOTPEnabled,
 	})
+}
+
+func (s *Server) resolveAccess(userID, nodeID int64) (string, int64, error) {
+	if s.Cfg.SharedWorkspace {
+		var ownerID int64
+		err := s.DB.QueryRow(`SELECT owner_id FROM nodes WHERE id = ? AND trashed_at IS NULL`, nodeID).Scan(&ownerID)
+		if err != nil {
+			return "", 0, err
+		}
+		return "write", ownerID, nil
+	}
+	return share.ResolvePermission(s.DB, userID, nodeID)
+}
+
+func (s *Server) getAccessibleNode(nodeID, userID int64) (*Node, error) {
+	if !s.Cfg.SharedWorkspace {
+		return s.getOwnedNode(nodeID, userID)
+	}
+	var n Node
+	var parentID sql.NullInt64
+	var isDir int
+	err := s.DB.QueryRow(
+		`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
+		 FROM nodes WHERE id = ? AND trashed_at IS NULL`,
+		nodeID,
+	).Scan(&n.ID, &parentID, &n.OwnerID, &n.Name, &isDir, &n.SizeBytes, &n.MimeType, &n.CreatedAt, &n.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if parentID.Valid {
+		v := parentID.Int64
+		n.ParentID = &v
+	}
+	n.IsDir = isDir == 1
+	n.Permission = "write"
+	return &n, nil
 }
 
 func (s *Server) getOwnedNode(nodeID, userID int64) (*Node, error) {
@@ -261,7 +299,7 @@ func (s *Server) buildBreadcrumbs(parentID *int64, userID int64) []Node {
 	seen := make(map[int64]bool)
 	for cur != nil && !seen[*cur] {
 		seen[*cur] = true
-		n, err := s.getOwnedNode(*cur, userID)
+		n, err := s.getAccessibleNode(*cur, userID)
 		if err != nil {
 			break
 		}
@@ -280,7 +318,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request, sess *a
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "parent_id tidak valid."})
 			return
 		}
-		p, _, err := share.ResolvePermission(s.DB, sess.User.ID, id)
+		p, _, err := s.resolveAccess(sess.User.ID, id)
 		if err != nil || p == "" {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Folder tidak ditemukan atau tidak memiliki akses."})
 			return
@@ -292,11 +330,19 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request, sess *a
 	var rows *sql.Rows
 	var err error
 	if parentID == nil {
-		rows, err = s.DB.Query(
-			`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
-			 FROM nodes WHERE owner_id = ? AND parent_id IS NULL AND trashed_at IS NULL
-			 ORDER BY is_dir DESC, name COLLATE NOCASE ASC`, sess.User.ID,
-		)
+		if s.Cfg.SharedWorkspace {
+			rows, err = s.DB.Query(
+				`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
+				 FROM nodes WHERE parent_id IS NULL AND trashed_at IS NULL
+				 ORDER BY is_dir DESC, name COLLATE NOCASE ASC`,
+			)
+		} else {
+			rows, err = s.DB.Query(
+				`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
+				 FROM nodes WHERE owner_id = ? AND parent_id IS NULL AND trashed_at IS NULL
+				 ORDER BY is_dir DESC, name COLLATE NOCASE ASC`, sess.User.ID,
+			)
+		}
 	} else {
 		rows, err = s.DB.Query(
 			`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
@@ -343,12 +389,23 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	like := "%" + q + "%"
-	rows, err := s.DB.Query(
-		`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
-		 FROM nodes WHERE owner_id = ? AND trashed_at IS NULL AND name LIKE ? COLLATE NOCASE
-		 ORDER BY is_dir DESC, name COLLATE NOCASE ASC LIMIT 200`,
-		sess.User.ID, like,
-	)
+	var rows *sql.Rows
+	var err error
+	if s.Cfg.SharedWorkspace {
+		rows, err = s.DB.Query(
+			`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
+			 FROM nodes WHERE trashed_at IS NULL AND name LIKE ? COLLATE NOCASE
+			 ORDER BY is_dir DESC, name COLLATE NOCASE ASC LIMIT 200`,
+			like,
+		)
+	} else {
+		rows, err = s.DB.Query(
+			`SELECT id, parent_id, owner_id, name, is_dir, size_bytes, mime_type, created_at, updated_at
+			 FROM nodes WHERE owner_id = ? AND trashed_at IS NULL AND name LIKE ? COLLATE NOCASE
+			 ORDER BY is_dir DESC, name COLLATE NOCASE ASC LIMIT 200`,
+			sess.User.ID, like,
+		)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Gagal mencari file."})
 		return
@@ -394,7 +451,7 @@ func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request, sess
 	}
 	ownerID := sess.User.ID
 	if req.ParentID != nil {
-		perm, ow, err := share.ResolvePermission(s.DB, sess.User.ID, *req.ParentID)
+		perm, ow, err := s.resolveAccess(sess.User.ID, *req.ParentID)
 		if err != nil || perm != "write" {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Tidak memiliki izin tulis di folder tujuan."})
 			return
@@ -436,7 +493,7 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	node, err := s.getOwnedNode(id, sess.User.ID)
+	node, err := s.getAccessibleNode(id, sess.User.ID)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Item tidak ditemukan."})
 		return
@@ -468,7 +525,7 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request, sess *
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Tidak bisa memindahkan folder ke dalam dirinya sendiri."})
 				return
 			}
-			target, err := s.getOwnedNode(*req.NewParentID, sess.User.ID)
+			target, err := s.getAccessibleNode(*req.NewParentID, sess.User.ID)
 			if err != nil || !target.IsDir {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Folder tujuan tidak ditemukan."})
 				return
@@ -527,7 +584,7 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	node, err := s.getOwnedNode(id, sess.User.ID)
+	node, err := s.getAccessibleNode(id, sess.User.ID)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Item tidak ditemukan."})
 		return
@@ -550,7 +607,7 @@ func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request, sess
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	perm, _, err := share.ResolvePermission(s.DB, sess.User.ID, id)
+	perm, _, err := s.resolveAccess(sess.User.ID, id)
 	if err != nil || perm == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "File tidak ditemukan."})
 		return
@@ -592,7 +649,7 @@ func (s *Server) handleDownloadFolderZIP(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ID tidak valid."})
 		return
 	}
-	folder, err := s.getOwnedNode(id, sess.User.ID)
+	folder, err := s.getAccessibleNode(id, sess.User.ID)
 	if err != nil || !folder.IsDir {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Folder tidak ditemukan."})
 		return
@@ -608,11 +665,21 @@ func (s *Server) handleDownloadFolderZIP(w http.ResponseWriter, r *http.Request,
 	buf := make([]byte, 128*1024) // 128 KB streaming buffer
 	var walk func(parentID int64, prefix string) error
 	walk = func(parentID int64, prefix string) error {
-		rows, err := s.DB.Query(
-			`SELECT id, name, is_dir, storage_key FROM nodes
-			 WHERE parent_id = ? AND owner_id = ? AND trashed_at IS NULL`,
-			parentID, sess.User.ID,
-		)
+		var rows *sql.Rows
+		var err error
+		if s.Cfg.SharedWorkspace {
+			rows, err = s.DB.Query(
+				`SELECT id, name, is_dir, storage_key FROM nodes
+				 WHERE parent_id = ? AND trashed_at IS NULL`,
+				parentID,
+			)
+		} else {
+			rows, err = s.DB.Query(
+				`SELECT id, name, is_dir, storage_key FROM nodes
+				 WHERE parent_id = ? AND owner_id = ? AND trashed_at IS NULL`,
+				parentID, sess.User.ID,
+			)
+		}
 		if err != nil {
 			return err
 		}
@@ -679,7 +746,7 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request, sess *
 	}
 	ownerID := sess.User.ID
 	if req.ParentID != nil {
-		perm, ow, err := share.ResolvePermission(s.DB, sess.User.ID, *req.ParentID)
+		perm, ow, err := s.resolveAccess(sess.User.ID, *req.ParentID)
 		if err != nil || perm != "write" {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Tidak memiliki izin tulis di folder tujuan."})
 			return
