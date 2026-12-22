@@ -76,6 +76,61 @@
     el.classList.remove('hidden');
   }
 
+  function showWDDialog({ title, message = '', input = false, inputType = 'text', defaultValue = '', placeholder = '', okText = 'OK', cancelText = 'Batal', showCancel = true, danger = false }) {
+    return new Promise((resolve) => {
+      const overlay = $('wd-dialog');
+      const card = $('wd-dialog-card');
+      const titleEl = $('wd-dialog-title');
+      const msgEl = $('wd-dialog-message');
+      const inputEl = $('wd-dialog-input');
+      const cancelBtn = $('wd-dialog-cancel');
+      const okBtn = $('wd-dialog-ok');
+      const closeBtn = $('wd-dialog-close');
+
+      card.classList.toggle('is-danger', Boolean(danger));
+      titleEl.textContent = title || 'WD Cloud';
+      msgEl.textContent = message;
+      msgEl.classList.toggle('hidden', !message);
+      inputEl.classList.toggle('hidden', !input);
+      if (input) {
+        inputEl.type = inputType;
+        inputEl.value = defaultValue;
+        inputEl.placeholder = placeholder;
+      }
+      cancelBtn.textContent = cancelText;
+      cancelBtn.classList.toggle('hidden', !showCancel);
+      okBtn.textContent = okText;
+      overlay.classList.remove('hidden');
+      setTimeout(() => (input ? inputEl.focus() : okBtn.focus()), 20);
+
+      const cleanup = (val) => {
+        overlay.classList.add('hidden');
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        closeBtn.removeEventListener('click', onCancel);
+        inputEl.removeEventListener('keydown', onKey);
+        resolve(val);
+      };
+      const onOk = () => cleanup(input ? inputEl.value : true);
+      const onCancel = () => cleanup(input ? null : false);
+      const onKey = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); onOk(); }
+        if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+      };
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+      closeBtn.addEventListener('click', onCancel);
+      if (input) inputEl.addEventListener('keydown', onKey);
+    });
+  }
+
+  const wdConfirm = (title, message, okText = 'Ya, lanjutkan', danger = true) =>
+    showWDDialog({ title, message, okText, cancelText: 'Batal', danger });
+  const wdPrompt = (title, message, defaultValue = '', placeholder = '', inputType = 'text') =>
+    showWDDialog({ title, message, input: true, inputType, defaultValue, placeholder, okText: 'Simpan', cancelText: 'Batal' });
+  const wdAlert = (title, message) =>
+    showWDDialog({ title, message, showCancel: false, okText: 'OK' });
+
   function closePopovers() {
     $('new-menu').classList.add('hidden');
     $('account-popover').classList.add('hidden');
@@ -463,7 +518,7 @@
   }
 
   async function renameNode(item) {
-    const name = prompt('Nama baru:', item.name);
+    const name = await wdPrompt('Ubah nama', `Masukkan nama baru untuk "${item.name}"`, item.name, 'Nama baru');
     if (!name || !name.trim() || name.trim() === item.name) return;
     try {
       await api(`/api/nodes/${item.id}`, {
@@ -475,7 +530,8 @@
   }
 
   async function deleteNode(item) {
-    if (!confirm(`Pindahkan "${item.name}" ke Sampah?`)) return;
+    const ok = await wdConfirm('Pindahkan ke Sampah?', `"${item.name}" akan disimpan di Sampah selama 30 hari sebelum terhapus permanen.`, 'Hapus');
+    if (!ok) return;
     try {
       await api(`/api/nodes/${item.id}`, { method: 'DELETE' });
       state.activeTab === 'home' ? loadHome() : loadFiles(state.parentId);
@@ -571,7 +627,8 @@
         const delBtn = document.createElement('button');
         delBtn.type = 'button'; delBtn.className = 'btn-outline small danger-text'; delBtn.textContent = 'Hapus Permanen';
         delBtn.addEventListener('click', async () => {
-          if (!confirm(`Hapus permanen "${it.name}"?`)) return;
+          const ok = await wdConfirm('Hapus permanen?', `"${it.name}" akan dihapus selamanya dan tidak bisa dipulihkan.`, 'Hapus Permanen');
+          if (!ok) return;
           await api(`/api/trash/${it.id}`, { method: 'DELETE' });
           loadTrash(); refreshQuota();
         });
@@ -631,31 +688,40 @@
         const rst = document.createElement('button');
         rst.type = 'button'; rst.className = 'btn-outline small'; rst.textContent = 'Reset PW';
         rst.addEventListener('click', async () => {
-          const pw = prompt(`Password baru untuk ${u.username} (min 8 karakter):`);
+          const pw = await wdPrompt('Reset Password', `Masukkan password baru untuk "${u.username}" (minimal 8 karakter)`, '', 'Password baru', 'password');
           if (!pw) return;
-          await api(`/api/admin/users/${u.id}`, {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reset_password: pw }),
-          });
-          alert('Password berhasil direset.');
+          try {
+            await api(`/api/admin/users/${u.id}`, {
+              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ reset_password: pw }),
+            });
+            await wdAlert('Berhasil', `Password untuk "${u.username}" telah diperbarui.`);
+          } catch (e) { showAlert(e.message); }
         });
         const qt = document.createElement('button');
         qt.type = 'button'; qt.className = 'btn-outline small'; qt.textContent = 'Kuota';
         qt.addEventListener('click', async () => {
-          const gb = prompt(`Kuota baru (GB) untuk ${u.username}:`, Math.round(u.quota_bytes / (1024 ** 3)));
-          if (!gb) return;
-          await api(`/api/admin/users/${u.id}`, {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ quota_gb: parseInt(gb, 10) }),
-          });
-          loadAdmin();
+          const gb = await wdPrompt('Atur Kuota', `Masukkan kuota (GB) untuk "${u.username}". Isi 0 untuk penuh HDD.`, String(Math.round(u.quota_bytes / (1024 ** 3))), '0 = Penuh HDD', 'number');
+          if (gb === null || gb === '') return;
+          try {
+            await api(`/api/admin/users/${u.id}`, {
+              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ quota_gb: parseInt(gb, 10) || 0 }),
+            });
+            loadAdmin();
+          } catch (e) { showAlert(e.message); }
         });
         wrap.appendChild(toggle); wrap.appendChild(rst); wrap.appendChild(qt);
         if (u.id !== state.user.id) {
           const del = document.createElement('button');
           del.type = 'button'; del.className = 'btn-outline small danger-text'; del.textContent = 'Hapus';
           del.addEventListener('click', async () => {
-            if (!confirm(`Hapus akun "${u.username}" secara permanen?\n\nFile milik akun ini tidak akan dihapus dan akan dipindahkan ke akun Anda.`)) return;
+            const ok = await wdConfirm(
+              `Hapus akun "${u.username}"?`,
+              'Akun ini akan dihapus permanen. File milik akun ini tidak akan hilang dan otomatis dipindahkan ke akun Anda.',
+              'Hapus Akun',
+            );
+            if (!ok) return;
             try {
               await api(`/api/admin/users/${u.id}`, { method: 'DELETE' });
               loadAdmin();
@@ -774,7 +840,7 @@
   $('menu-new-folder').addEventListener('click', async () => {
     closePopovers();
     setSidebarOpen(false);
-    const name = prompt('Nama folder baru:');
+    const name = await wdPrompt('Folder Baru', 'Masukkan nama folder yang ingin dibuat', '', 'Contoh: Dokumen Finance');
     if (!name || !name.trim()) return;
     try {
       await api('/api/folders', {
@@ -889,11 +955,12 @@
       $('totp-enroll-box').classList.add('hidden');
       $('totp-admin-warning').classList.add('hidden');
       updateTOTPUI();
-      alert('2FA berhasil diaktifkan!');
+      await wdAlert('2FA Aktif', 'Autentikasi dua faktor (TOTP) berhasil diaktifkan.');
     } catch (e) { showAlert(e.message); }
   });
   $('totp-disable-btn').addEventListener('click', async () => {
-    if (!confirm('Nonaktifkan 2FA?')) return;
+    const ok = await wdConfirm('Nonaktifkan 2FA?', 'Akun Anda hanya akan dilindungi password tanpa kode 6 digit.', 'Nonaktifkan');
+    if (!ok) return;
     try {
       await api('/api/auth/2fa/disable', { method: 'POST' });
       state.user.totp_enabled = false;

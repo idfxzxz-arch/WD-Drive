@@ -469,6 +469,133 @@ input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 1px 
 .preview-body img, .preview-body video { max-width: 100%; max-height: 75vh; border-radius: 6px; }
 .preview-body iframe { width: 100%; height: 75vh; border: none; border-radius: 6px; background: #fff; }
 
+/* WD GROUP MODERN POPUP DIALOG */
+.wd-dialog-backdrop {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 120;
+}
+.wd-dialog-card {
+  width: 100%;
+  max-width: 390px;
+  background: #FFFFFF;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25), 0 0 0 6px rgba(255, 255, 255, 0.22);
+  animation: wdPopIn 0.16s ease-out;
+}
+@keyframes wdPopIn {
+  from { opacity: 0; transform: scale(0.94) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.wd-dialog-glow {
+  position: relative;
+  height: 118px;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(59, 130, 246, 0.34), rgba(147, 197, 253, 0.22) 48%, rgba(255, 255, 255, 0) 78%),
+    linear-gradient(180deg, #DBEAFE 0%, #EFF6FF 55%, #FFFFFF 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wd-dialog-card.is-danger .wd-dialog-glow {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(239, 68, 68, 0.28), rgba(254, 202, 202, 0.22) 48%, rgba(255, 255, 255, 0) 78%),
+    linear-gradient(180deg, #FEE2E2 0%, #FEF2F2 55%, #FFFFFF 100%);
+}
+.wd-dialog-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.72);
+  color: #475569;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wd-dialog-x:hover { background: #fff; color: #0f172a; }
+.wd-dialog-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  box-shadow: 0 12px 26px rgba(11, 87, 208, 0.35);
+  overflow: hidden;
+}
+.wd-dialog-badge svg { width: 100%; height: 100%; display: block; }
+.wd-dialog-body {
+  padding: 4px 26px 20px;
+  text-align: center;
+}
+.wd-dialog-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+  color: #111827;
+}
+.wd-dialog-message {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #6B7280;
+  white-space: pre-line;
+}
+.wd-dialog-input {
+  margin-top: 16px;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 999px;
+  border: 1px solid #D1D5DB;
+  font-size: 14px;
+  outline: none;
+  background: #F9FAFB;
+}
+.wd-dialog-input:focus {
+  border-color: #2563EB;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.wd-dialog-footer {
+  display: flex;
+  gap: 10px;
+  padding: 14px 22px 20px;
+  border-top: 1px solid #F1F5F9;
+}
+.wd-btn-cancel, .wd-btn-ok {
+  flex: 1;
+  height: 42px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+.wd-btn-cancel {
+  background: #FFFFFF;
+  color: #374151;
+  border: 1px solid #D1D5DB;
+}
+.wd-btn-cancel:hover { background: #F3F4F6; }
+.wd-btn-ok {
+  background: #2563EB;
+  color: #FFFFFF;
+  border: none;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+.wd-btn-ok:hover { background: #1D4ED8; }
+.wd-dialog-card.is-danger .wd-btn-ok {
+  background: #DC2626;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+}
+.wd-dialog-card.is-danger .wd-btn-ok:hover { background: #B91C1C; }
+
 /* MOBILE & LARGE SCREEN RESPONSIVE */
 html, body { overflow-x: hidden; }
 .mobile-only { display: none; }
