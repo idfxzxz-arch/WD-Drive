@@ -1,0 +1,232 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"testing"
+	"time"
+
+	"kantordrive/internal/auth"
+	"kantordrive/internal/trash"
+)
+
+func Test2FAAndAdminManagement(t *testing.T) {
+	srv, ts := setupTestServer(t, false)
+	cookie, csrf := loginTest(t, ts, "admin", "rahasia123", "198.51.100.1")
+
+	// Setup 2FA
+	req, _ := http.NewRequest("POST", ts.URL+"/api/auth/2fa/setup", nil)
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, err := http.DefaultClient.Do(req)
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("2fa setup failed: %v %d", err, r.StatusCode)
+	}
+	var setupRes struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&setupRes)
+	_ = r.Body.Close()
+
+	code, err := auth.TOTPCode(setupRes.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enableBody, _ := json.Marshal(map[string]string{"code": code})
+	req, _ = http.NewRequest("POST", ts.URL+"/api/auth/2fa/enable", bytes.NewReader(enableBody))
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, err = http.DefaultClient.Do(req)
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("2fa enable failed: %v %d", err, r.StatusCode)
+	}
+	_ = r.Body.Close()
+
+	// Next login without TOTP code must return totp_required=true.
+	loginBody, _ := json.Marshal(map[string]string{"username": "admin", "password": "rahasia123"})
+	r, err = http.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 totp required, got %v %d", err, r.StatusCode)
+	}
+	var loginErr struct {
+		TOTPRequired bool `json:"totp_required"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&loginErr)
+	_ = r.Body.Close()
+	if !loginErr.TOTPRequired {
+		t.Fatalf("expected totp_required=true")
+	}
+
+	// Login with valid TOTP succeeds.
+	loginBody, _ = json.Marshal(map[string]string{"username": "admin", "password": "rahasia123", "totp_code": code})
+	r, err = http.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("login with valid TOTP failed: %v %d", err, r.StatusCode)
+	}
+	_ = r.Body.Close()
+
+	// Admin creates a staff user and checks overview & logs.
+	userBody, _ := json.Marshal(map[string]any{
+		"username":     "budi",
+		"display_name": "Budi Staf",
+		"password":     "passwordbudi",
+		"role":         "staff",
+		"quota_gb":     5,
+	})
+	req, _ = http.NewRequest("POST", ts.URL+"/api/admin/users", bytes.NewReader(userBody))
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, err = http.DefaultClient.Do(req)
+	if err != nil || r.StatusCode != http.StatusCreated {
+		t.Fatalf("create staff failed: %v %d", err, r.StatusCode)
+	}
+	_ = r.Body.Close()
+
+	req, _ = http.NewRequest("GET", ts.URL+"/api/admin/overview", nil)
+	req.AddCookie(cookie)
+	r, err = http.DefaultClient.Do(req)
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("admin overview failed: %v %d", err, r.StatusCode)
+	}
+	_ = r.Body.Close()
+
+	// Verify staff cannot access admin endpoint.
+	staffCookie, staffCSRF := loginTest(t, ts, "budi", "passwordbudi", "198.51.100.2")
+	req, _ = http.NewRequest("GET", ts.URL+"/api/admin/users", nil)
+	req.AddCookie(staffCookie)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for staff accessing admin, got %d", r.StatusCode)
+	}
+
+	// Admin creates a folder and shares it read-only with budi.
+	req, _ = http.NewRequest("POST", ts.URL+"/api/folders", bytes.NewBufferString(`{"name":"SOP"}`))
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, _ = http.DefaultClient.Do(req)
+	var folder Node
+	_ = json.NewDecoder(r.Body).Decode(&folder)
+	_ = r.Body.Close()
+
+	shareBody, _ := json.Marshal(map[string]string{"username": "budi", "permission": "read"})
+	req, _ = http.NewRequest("POST", fmt.Sprintf("%s/api/folders/%d/shares", ts.URL, folder.ID), bytes.NewReader(shareBody))
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("share set failed: %d", r.StatusCode)
+	}
+
+	// Budi can list shared folder but cannot create subfolder with read-only access.
+	req, _ = http.NewRequest("GET", fmt.Sprintf("%s/api/files?parent_id=%d", ts.URL, folder.ID), nil)
+	req.AddCookie(staffCookie)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("staff read shared folder failed: %d", r.StatusCode)
+	}
+
+	req, _ = http.NewRequest("POST", ts.URL+"/api/folders", bytes.NewBufferString(fmt.Sprintf(`{"name":"Coba","parent_id":%d}`, folder.ID)))
+	req.AddCookie(staffCookie)
+	req.Header.Set("X-CSRF-Token", staffCSRF)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 write on read-only share, got %d", r.StatusCode)
+	}
+
+	// Upgrade budi to write permission; now creating subfolder must succeed.
+	shareBody, _ = json.Marshal(map[string]string{"username": "budi", "permission": "write"})
+	req, _ = http.NewRequest("POST", fmt.Sprintf("%s/api/folders/%d/shares", ts.URL, folder.ID), bytes.NewReader(shareBody))
+	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+
+	req, _ = http.NewRequest("POST", ts.URL+"/api/folders", bytes.NewBufferString(fmt.Sprintf(`{"name":"Boleh","parent_id":%d}`, folder.ID)))
+	req.AddCookie(staffCookie)
+	req.Header.Set("X-CSRF-Token", staffCSRF)
+	r, _ = http.DefaultClient.Do(req)
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 write on write share, got %d", r.StatusCode)
+	}
+
+	// Verify 30-day trash auto-purge works.
+	oldTime := time.Now().Add(-31 * 24 * time.Hour).Unix()
+	_, err = srv.DB.Exec(`UPDATE nodes SET trashed_at = ? WHERE id = ?`, oldTime, folder.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purged, err := trash.PurgeExpired(srv.DB, srv.Store, time.Now().Add(-trash.RetentionDuration))
+	if err != nil || purged != 1 {
+		t.Fatalf("expected 1 purged item, got %d err=%v", purged, err)
+	}
+}
+
+func TestPreviewSafety(t *testing.T) {
+	_, ts := setupTestServer(t, false)
+	cookie, csrf := loginTest(t, ts, "admin", "rahasia123", "198.51.100.9")
+
+	uploadSimple := func(name string, data []byte) int64 {
+		t.Helper()
+		initBody, _ := json.Marshal(map[string]any{"filename": name, "total_size": len(data)})
+		req, _ := http.NewRequest("POST", ts.URL+"/api/uploads/init", bytes.NewReader(initBody))
+		req.AddCookie(cookie)
+		req.Header.Set("X-CSRF-Token", csrf)
+		r, _ := http.DefaultClient.Do(req)
+		var up struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&up)
+		_ = r.Body.Close()
+
+		req, _ = http.NewRequest("PUT", fmt.Sprintf("%s/api/uploads/%s/chunks/0", ts.URL, up.ID), bytes.NewReader(data))
+		req.AddCookie(cookie)
+		req.Header.Set("X-CSRF-Token", csrf)
+		r, _ = http.DefaultClient.Do(req)
+		_ = r.Body.Close()
+
+		req, _ = http.NewRequest("POST", fmt.Sprintf("%s/api/uploads/%s/complete", ts.URL, up.ID), nil)
+		req.AddCookie(cookie)
+		req.Header.Set("X-CSRF-Token", csrf)
+		r, _ = http.DefaultClient.Do(req)
+		var done struct {
+			ID int64 `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&done)
+		_ = r.Body.Close()
+		return done.ID
+	}
+
+	pdfID := uploadSimple("dokumen.pdf", []byte("%PDF-1.4 sample"))
+	htmlID := uploadSimple("bahaya.html", []byte("<script>alert(1)</script>"))
+
+	// PDF must preview inline with application/pdf.
+	req, _ := http.NewRequest("GET", fmt.Sprintf("%s/api/files/%d/preview", ts.URL, pdfID), nil)
+	req.AddCookie(cookie)
+	r, _ := http.DefaultClient.Do(req)
+	_, _ = io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	if r.Header.Get("Content-Type") != "application/pdf" {
+		t.Fatalf("expected inline pdf, got %q", r.Header.Get("Content-Type"))
+	}
+
+	// HTML must NEVER render inline.
+	req, _ = http.NewRequest("GET", fmt.Sprintf("%s/api/files/%d/preview", ts.URL, htmlID), nil)
+	req.AddCookie(cookie)
+	r, _ = http.DefaultClient.Do(req)
+	_, _ = io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	if r.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("expected safe octet-stream for html, got %q", r.Header.Get("Content-Type"))
+	}
+	if r.Header.Get("Content-Disposition") != `attachment; filename="bahaya.html"` {
+		t.Fatalf("expected attachment for html, got %q", r.Header.Get("Content-Disposition"))
+	}
+}

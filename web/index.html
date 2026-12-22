@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WD Drive — Penyimpanan File Kantor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login-view" class="centered hidden">
+    <form id="login-form" class="card login-card">
+      <div class="brand-lg">WD Drive</div>
+      <p class="muted">Penyimpanan file internal kantor. Hubungi admin jika belum punya akun.</p>
+      <div id="login-error" class="alert hidden"></div>
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div id="totp-field" class="hidden">
+        <label for="totp-code">Kode 2FA (6 digit)</label>
+        <input id="totp-code" name="totp_code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code">
+      </div>
+      <button type="submit" class="btn primary full">Masuk</button>
+    </form>
+  </div>
+
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand">WD Drive</span>
+      </div>
+      <form id="search-form" class="search-wrap">
+        <input id="search-input" type="search" placeholder="Cari nama file atau folder..." aria-label="Cari">
+      </form>
+      <div class="topbar-right">
+        <span id="user-label" class="user-label"></span>
+        <button id="logout-btn" class="btn small">Keluar</button>
+      </div>
+    </header>
+
+    <div id="mount-warning" class="banner-warn hidden">
+      HDD penyimpanan tidak ter-mount. Operasi tulis sementara ditolak.
+    </div>
+    <div id="totp-admin-warning" class="banner-warn hidden">
+      Akun admin wajib mengaktifkan 2FA (TOTP). Buka tab <strong>2FA</strong> untuk mengaktifkan sekarang.
+    </div>
+
+    <nav class="tabs container-nav">
+      <button class="tab active" data-tab="files">File Saya</button>
+      <button class="tab" data-tab="shared">Folder Bersama</button>
+      <button class="tab" data-tab="trash">Tempat Sampah</button>
+      <button class="tab" data-tab="security">2FA</button>
+      <button id="admin-tab-btn" class="tab hidden" data-tab="admin">Admin</button>
+    </nav>
+
+    <main class="container">
+      <div id="app-alert" class="alert hidden"></div>
+
+      <!-- TAB: FILE SAYA -->
+      <section id="tab-files">
+        <div class="status-row">
+          <div id="breadcrumbs" class="breadcrumbs"></div>
+          <div id="quota-info" class="quota-info"></div>
+        </div>
+        <div class="toolbar">
+          <button id="new-folder-btn" class="btn primary">+ Folder Baru</button>
+          <label class="btn" for="file-input">Upload File</label>
+          <input id="file-input" type="file" multiple hidden>
+          <button id="refresh-btn" class="btn">Muat Ulang</button>
+        </div>
+        <div id="dropzone" class="dropzone">
+          Seret &amp; lepas file di sini untuk mengunggah (dipecah otomatis per 20 MB, bisa dilanjutkan)
+        </div>
+        <section id="upload-panel" class="upload-panel hidden">
+          <h3>Antrean Upload</h3>
+          <div id="upload-list"></div>
+        </section>
+        <section class="list-wrap">
+          <table class="file-table">
+            <thead>
+              <tr>
+                <th>Nama</th>
+                <th class="col-size">Ukuran</th>
+                <th class="col-date">Diubah</th>
+                <th class="col-actions">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="file-rows"></tbody>
+          </table>
+          <div id="empty-state" class="empty hidden">Folder ini masih kosong.</div>
+        </section>
+      </section>
+
+      <!-- TAB: FOLDER BERSAMA -->
+      <section id="tab-shared" class="hidden">
+        <h3>Folder Bersama</h3>
+        <section class="list-wrap">
+          <table class="file-table">
+            <thead>
+              <tr>
+                <th>Nama Folder</th>
+                <th>Pemilik</th>
+                <th>Akses</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="shared-rows"></tbody>
+          </table>
+          <div id="shared-empty" class="empty hidden">Belum ada folder yang dibagikan kepada Anda.</div>
+        </section>
+      </section>
+
+      <!-- TAB: TEMPAT SAMPAH -->
+      <section id="tab-trash" class="hidden">
+        <p class="muted">Item di tempat sampah akan terhapus permanen secara otomatis setelah 30 hari.</p>
+        <section class="list-wrap">
+          <table class="file-table">
+            <thead>
+              <tr>
+                <th>Nama</th>
+                <th class="col-size">Ukuran</th>
+                <th class="col-date">Dihapus</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="trash-rows"></tbody>
+          </table>
+          <div id="trash-empty" class="empty hidden">Tempat sampah kosong.</div>
+        </section>
+      </section>
+
+      <!-- TAB: 2FA -->
+      <section id="tab-security" class="hidden">
+        <div class="card max-md">
+          <h3>Autentikasi Dua Faktor (2FA / TOTP)</h3>
+          <p id="totp-status" class="muted"></p>
+          <div class="toolbar">
+            <button id="totp-setup-btn" class="btn primary">Aktifkan / Atur Ulang 2FA</button>
+            <button id="totp-disable-btn" class="btn danger hidden">Nonaktifkan 2FA</button>
+          </div>
+          <div id="totp-enroll-box" class="hidden">
+            <p class="muted">Masukkan secret berikut ke Google Authenticator / Aegis / Bitwarden:</p>
+            <code id="totp-secret-text" class="secret-box"></code>
+            <label for="totp-verify-code">Masukkan kode 6 digit untuk verifikasi</label>
+            <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456">
+            <button id="totp-enable-btn" class="btn primary" style="margin-top:10px">Verifikasi &amp; Aktifkan</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: ADMIN -->
+      <section id="tab-admin" class="hidden">
+        <div id="admin-stats" class="stats-grid"></div>
+
+        <div class="card" style="margin-top:16px">
+          <h3>Manajemen Pengguna</h3>
+          <form id="create-user-form" class="inline-form">
+            <input id="new-u-username" type="text" placeholder="Username" required>
+            <input id="new-u-name" type="text" placeholder="Nama lengkap" required>
+            <input id="new-u-pass" type="password" placeholder="Password (min 8)" required>
+            <select id="new-u-role">
+              <option value="staff">Staf</option>
+              <option value="admin">Admin</option>
+            </select>
+            <input id="new-u-quota" type="number" min="1" value="20" placeholder="Kuota GB">
+            <button type="submit" class="btn primary">Tambah Akun</button>
+          </form>
+          <div class="list-wrap" style="margin-top:12px">
+            <table class="file-table">
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Nama</th>
+                  <th>Peran</th>
+                  <th>Terpakai / Kuota</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="admin-user-rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3>Log Aktivitas Terbaru</h3>
+          <div class="list-wrap">
+            <table class="file-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>User</th>
+                  <th>Aksi</th>
+                  <th>Target</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="admin-log-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: PINDAH -->
+  <div id="move-modal" class="modal hidden">
+    <div class="card modal-card">
+      <h3>Pindahkan Item</h3>
+      <p id="move-item-name" class="muted"></p>
+      <label for="move-target">ID Folder Tujuan (kosongkan untuk folder utama)</label>
+      <input id="move-target" type="number" min="1" placeholder="Misal: 5">
+      <div class="modal-actions">
+        <button id="move-cancel" class="btn">Batal</button>
+        <button id="move-confirm" class="btn primary">Pindahkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BAGIKAN -->
+  <div id="share-modal" class="modal hidden">
+    <div class="card modal-card">
+      <h3>Bagikan Folder</h3>
+      <p id="share-folder-name" class="muted"></p>
+      <div id="share-list" class="muted" style="margin-bottom:10px"></div>
+      <label for="share-username">Username tujuan</label>
+      <input id="share-username" type="text" placeholder="contoh: budi">
+      <label for="share-perm">Hak akses</label>
+      <select id="share-perm">
+        <option value="read">Baca saja</option>
+        <option value="write">Baca &amp; Tulis</option>
+      </select>
+      <div class="modal-actions">
+        <button id="share-close" class="btn">Tutup</button>
+        <button id="share-save" class="btn primary">Simpan Akses</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PREVIEW -->
+  <div id="preview-modal" class="modal hidden">
+    <div class="card preview-card">
+      <div class="preview-head">
+        <strong id="preview-title"></strong>
+        <button id="preview-close" class="btn small">Tutup</button>
+      </div>
+      <div id="preview-body" class="preview-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

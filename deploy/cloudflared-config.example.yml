@@ -1,0 +1,10 @@
+# Contoh konfigurasi /etc/cloudflared/config.yml
+# Ganti <TUNNEL-UUID> dan domain sesuai akun Cloudflare Anda.
+
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  - hostname: drive.domainkantor.com
+    service: http://127.0.0.1:8080
+  - service: http_status:404
