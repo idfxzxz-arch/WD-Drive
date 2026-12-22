@@ -71,3 +71,9 @@ fi
 
 write_status "ok" "Backup harian selesai (${RETENTION_DAYS} hari retensi file terhapus)"
 echo "Backup selesai ke ${BACKUP_DEST} pada ${NOW_ISO}."
+
+# Kirim backup otomatis ke Bot Telegram jika /etc/kantordrive/telegram.env sudah diisi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${TELEGRAM_ENV_FILE:-/etc/kantordrive/telegram.env}" && -x "${SCRIPT_DIR}/backup-telegram.sh" ]]; then
+  "${SCRIPT_DIR}/backup-telegram.sh" || echo "Peringatan: gagal mengirim backup ke Telegram." >&2
+fi
