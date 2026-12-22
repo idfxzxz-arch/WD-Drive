@@ -112,12 +112,21 @@
     $('login-view').classList.remove('hidden');
   }
 
-  function updateQuota(user) {
+  function updateQuota(user, disk) {
     const used = user.used_bytes || 0;
-    const quota = user.quota_bytes || 1;
-    const pct = Math.min(100, Math.round((used / quota) * 100));
-    $('storage-fill').style.width = `${pct}%`;
-    $('quota-info').textContent = `${fmtBytes(used)} dari ${fmtBytes(quota)} telah digunakan`;
+    const quota = user.quota_bytes || 0;
+    if (quota > 0) {
+      const pct = Math.min(100, Math.round((used / quota) * 100));
+      $('storage-fill').style.width = `${pct}%`;
+      $('quota-info').textContent = `${fmtBytes(used)} dari ${fmtBytes(quota)} telah digunakan`;
+    } else if (disk && disk.total_bytes > 0) {
+      const pct = Math.min(100, Math.round((disk.used_bytes / disk.total_bytes) * 100));
+      $('storage-fill').style.width = `${pct}%`;
+      $('quota-info').textContent = `${fmtBytes(disk.used_bytes)} dari ${fmtBytes(disk.total_bytes)} HDD terpakai`;
+    } else {
+      $('storage-fill').style.width = '0%';
+      $('quota-info').textContent = `${fmtBytes(used)} digunakan (penuh HDD)`;
+    }
   }
 
   function showApp(me) {
@@ -129,7 +138,7 @@
     $('popover-avatar').textContent = initial;
     $('popover-name').textContent = me.user.display_name || me.user.username;
     $('popover-role').textContent = `${me.user.username} • ${me.user.role === 'admin' ? 'Admin' : 'Staf'}`;
-    updateQuota(me.user);
+    updateQuota(me.user, me.disk);
     $('mount-warning').classList.toggle('hidden', !(me.disk && me.disk.mounted === false));
     $('totp-admin-warning').classList.toggle('hidden', !me.totp_setup_required);
     $('admin-tab-btn').classList.toggle('hidden', me.user.role !== 'admin');
@@ -176,7 +185,7 @@
     try {
       const me = await api('/api/auth/me');
       state.user = me.user;
-      updateQuota(me.user);
+      updateQuota(me.user, me.disk);
     } catch {}
   }
 
@@ -602,7 +611,9 @@
         tr.children[0].textContent = u.username;
         tr.children[1].textContent = u.display_name;
         tr.children[2].textContent = u.role;
-        tr.children[3].textContent = `${fmtBytes(u.used_bytes)} / ${fmtBytes(u.quota_bytes)}`;
+        tr.children[3].textContent = u.quota_bytes > 0
+          ? `${fmtBytes(u.used_bytes)} / ${fmtBytes(u.quota_bytes)}`
+          : `${fmtBytes(u.used_bytes)} / Penuh HDD`;
         tr.children[4].textContent = u.is_active ? 'Aktif' : 'Nonaktif';
         const wrap = document.createElement('div'); wrap.className = 'btn-row';
         const toggle = document.createElement('button');
@@ -885,7 +896,7 @@
           display_name: $('new-u-name').value.trim(),
           password: $('new-u-pass').value,
           role: $('new-u-role').value,
-          quota_gb: parseInt($('new-u-quota').value, 10) || 20,
+          quota_gb: $('new-u-quota').value === '' ? 0 : (parseInt($('new-u-quota').value, 10) || 0),
         }),
       });
       ev.target.reset();

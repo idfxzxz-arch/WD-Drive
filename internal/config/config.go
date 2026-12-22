@@ -41,7 +41,7 @@ func Load() Config {
 		SessionTTL:     time.Duration(getEnvInt64("KANTORDRIVE_SESSION_HOURS", 24*7)) * time.Hour,
 		ChunkSize:      getEnvInt64("KANTORDRIVE_CHUNK_SIZE", DefaultChunkSize),
 		MaxUploadSize:  getEnvInt64("KANTORDRIVE_MAX_UPLOAD_SIZE", 10*1024*1024*1024), // 10 GB default cap
-		DefaultQuota:   getEnvInt64("KANTORDRIVE_DEFAULT_QUOTA", 20*1024*1024*1024),  // 20 GB default per user
+		DefaultQuota:   getEnvInt64("KANTORDRIVE_DEFAULT_QUOTA", 0), // 0 = full HDD shared capacity
 		BackupMetaPath: getEnv("KANTORDRIVE_BACKUP_STATUS", "/var/lib/kantordrive/backup_status.json"),
 	}
 }

@@ -194,7 +194,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request, s
 		DisplayName string `json:"display_name"`
 		Password    string `json:"password"`
 		Role        string `json:"role"`
-		QuotaGB     int64  `json:"quota_gb"`
+		QuotaGB     *int64 `json:"quota_gb"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Format permintaan tidak valid."})
@@ -204,8 +204,12 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request, s
 		req.Role = "staff"
 	}
 	quota := s.Cfg.DefaultQuota
-	if req.QuotaGB > 0 {
-		quota = req.QuotaGB * 1024 * 1024 * 1024
+	if req.QuotaGB != nil {
+		if *req.QuotaGB < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Kuota tidak valid."})
+			return
+		}
+		quota = (*req.QuotaGB) * 1024 * 1024 * 1024
 	}
 	u, err := auth.CreateUser(s.DB, req.Username, req.DisplayName, req.Password, req.Role, quota)
 	if err != nil {
